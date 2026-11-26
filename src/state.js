@@ -3595,6 +3595,32 @@ class CentralState {
     return [...items.values()].sort((a, b) => a.itemCode.localeCompare(b.itemCode));
   }
 
+  // Fill the Dwg No of Backlog / Board PDs that have none, from the imported Status Overview (item_5).
+  // Only blank dwgNo values are written: Priority, project and every other field stay as they are in the app.
+  // A PD listed under more than one item code is ambiguous and is left blank.
+  fillBlankDwgNoFromOverview() {
+    const blank = [...(this.workOrders || []), ...(this.scheduledJobs || [])].filter(x => !String(x.dwgNo || '').trim());
+    if (blank.length === 0) return [];
+    const dwgOf = new Map(); // PD -> item code, or null when ambiguous
+    Object.entries(this.dwgToPdMap || {}).forEach(([dwg, entry]) => {
+      if (!entry) return;
+      const list = entry.candidates && entry.candidates.length ? entry.candidates : [entry];
+      list.forEach(c => {
+        if (!c || !c.pdId) return;
+        dwgOf.set(c.pdId, dwgOf.has(c.pdId) && dwgOf.get(c.pdId) !== dwg ? null : dwg);
+      });
+    });
+    const filled = new Set();
+    blank.forEach(x => {
+      const pdId = x.woId || x.id;
+      const dwg = dwgOf.get(pdId);
+      if (!dwg) return;
+      x.dwgNo = dwg;
+      filled.add(pdId);
+    });
+    return [...filled];
+  }
+
   // PD -> project (SO) for every PD of the imported Status Overview (Dwg map entries + candidates), completed with
   // the live plan (backlog / board) for PDs the Dwg map does not know.
   getPdProjectIndex() {
