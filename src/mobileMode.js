@@ -526,19 +526,9 @@ export class MobileModeController {
     const machine = cur.machine;
     const dsc = s.dailyScheduleController;
     this.title.textContent = s.getMachineDisplayName(machine);
-    const d = this.date;
-    const jobs = (s.scheduledJobs || []).filter(j => {
-      if (j.machine !== machine || j.status === 'Completed') return false;
-      const jd = s.workingHourToDate(j.startHour);
-      return jd.getFullYear() === d.getFullYear() && jd.getMonth() === d.getMonth() && jd.getDate() === d.getDate();
-    }).sort((a, b) => a.startHour - b.startHour);
-
-    const dateText = dsc && dsc.formatThaiDate ? dsc.formatThaiDate(d) : d.toDateString();
-    const nav = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;">
-      <button type="button" id="mm-prev" style="flex:0 0 44px;height:44px;border:none;border-radius:10px;background:#fff;font-size:20px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">◀</button>
-      <div style="flex:1;text-align:center;font-size:14px;font-weight:700;background:#fff;border-radius:10px;padding:12px 4px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">${esc(dateText)}</div>
-      <button type="button" id="mm-next" style="flex:0 0 44px;height:44px;border:none;border-radius:10px;background:#fff;font-size:20px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">▶</button>
-    </div>`;
+    // Every not-yet-closed PD at this station, in production plan order - not limited to one day
+    const jobs = (s.scheduledJobs || []).filter(j => j.machine === machine && j.status !== 'Completed').sort((a, b) => a.startHour - b.startHour);
+    const nav = `<div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">PD ที่ยังไม่ Close (${jobs.length})</div>`;
 
     const cards = jobs.map(job => {
       const a = s.workingHourToDate(job.startHour);
@@ -574,10 +564,7 @@ export class MobileModeController {
       </div>`;
     }).join('');
 
-    this.body.innerHTML = nav + (cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานในวันนี้</div>');
-    const shift = (n) => { this.date = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); this.render(true); };
-    this.body.querySelector('#mm-prev').addEventListener('click', () => shift(-1));
-    this.body.querySelector('#mm-next').addEventListener('click', () => shift(1));
+    this.body.innerHTML = nav + (cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานที่ยังไม่ Close ของสถานีนี้</div>');
     this.body.querySelectorAll('.mm-job').forEach(el => el.addEventListener('click', () => this.push({ screen: 'pd', pdId: el.dataset.pd })));
   }
 
