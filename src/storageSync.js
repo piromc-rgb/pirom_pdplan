@@ -1130,6 +1130,7 @@ export class StorageSyncManager {
       if (data.cancelledPds && typeof data.cancelledPds === 'object') this.state.cancelledPds = data.cancelledPds;
       if (data.revisionNotices && typeof data.revisionNotices === 'object') this.state.revisionNotices = data.revisionNotices;
       if (data.completedOpHistory && typeof data.completedOpHistory === 'object') this.state.completedOpHistory = data.completedOpHistory;
+      if (data.manualOpStatus && typeof data.manualOpStatus === 'object') this.state.manualOpStatus = data.manualOpStatus;
       if (data.planMaterials) this.state.planMaterials = data.planMaterials;
       if (data.dwgToPdMap) this.state.dwgToPdMap = data.dwgToPdMap;
       if (data.pdOpStatusMap) this.state.pdOpStatusMap = data.pdOpStatusMap;

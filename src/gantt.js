@@ -1,4 +1,5 @@
 // MIE Trak Pro - Gantt Planning Board Controller
+import { MANUAL_STATUS_OPTIONS } from './manualOpStatus.js';
 import { getPriorityWeight } from './scheduler.js';
 
 function getBaseDate() {
@@ -4010,6 +4011,16 @@ export class GanttController {
         statusBadgeHtml = `<span style="display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: 700; white-space: nowrap; background: rgba(148, 163, 184, 0.1); color: #334155; border: 1px solid var(--border-glass);">${rawStatus}</span>`;
       }
 
+      // EDIT mode: the status can be changed here (same choices as the mobile PD page), saved with "Save Changes"
+      const syncMode = this.state.storageSync?.getUserMode?.();
+      if (syncMode === 'plan') {
+        const known = MANUAL_STATUS_OPTIONS.find(o => o.toLowerCase() === (lowerStatus === 'running' ? 'active' : lowerStatus));
+        const current = known || rawStatus;
+        const options = (known ? MANUAL_STATUS_OPTIONS : [rawStatus, ...MANUAL_STATUS_OPTIONS])
+          .map(o => `<option value="${o}" ${o === current ? 'selected' : ''} style="color: #000000; background: #ffffff;">${o}</option>`).join('');
+        statusBadgeHtml = `<select class="modal-step-status" data-initial="${current}" style="background: #ffffff; color: #000000; border: 1px solid var(--border-glass); padding: 3px 2px; border-radius: 4px; font-size: 10px; font-weight: 600; outline: none; cursor: pointer;">${options}</select>`;
+      }
+
       let timeScheduleHtml = `<span style="color: var(--text-secondary); font-style: italic; font-size: 10px; white-space: nowrap;">In Backlog</span>`;
 
       if (stepData.isScheduled && stepData.startHour !== null && stepData.startHour !== undefined) {
@@ -4442,6 +4453,7 @@ export class GanttController {
         }
 
         const collectedSteps = [];
+        const statusChanges = [];
         stepRows.forEach(row => {
           const stepId = row.getAttribute('data-step-id');
           const stepOpStatus = row.getAttribute('data-step-opstatus') || undefined;
@@ -4451,6 +4463,10 @@ export class GanttController {
           const setupMinutes = parseFloat(row.querySelector('.modal-step-setup').value) || 0;
           const cycleMinutes = parseFloat(row.querySelector('.modal-step-cycle').value) || 1;
           const estHours = (parseFloat(row.querySelector('.modal-step-esthours').value) || 6.0) / 60.0;
+          const statusSelect = row.querySelector('.modal-step-status');
+          if (statusSelect && statusSelect.value !== statusSelect.dataset.initial) {
+            statusChanges.push({ stepNum, status: statusSelect.value });
+          }
 
           collectedSteps.push({
             id: stepId || `${woId}-${stepNum}`,
@@ -4475,6 +4491,12 @@ export class GanttController {
           dueHour: dueHourVal,
           steps: collectedSteps
         });
+
+        if (statusChanges.length > 0) {
+          statusChanges.forEach(c => this.state.setManualOpStatus(woId, c.stepNum, c.status));
+          this.state.savePlanToFile();
+          this.state.notify();
+        }
 
         this.closePDPlanModal();
         this.showToast(`✓ บันทึกข้อมูล Production Order ${woId} สำเร็จ`);

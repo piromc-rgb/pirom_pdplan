@@ -1,5 +1,6 @@
 // MIE Trak Pro - Production Scheduling Central State
 import { Scheduler, getPriorityWeight, computeHybridFlow } from './scheduler.js';
+import { manualOpStatusMethods } from './manualOpStatus.js';
 import { isJobPriorityVisible, isJobProjectVisible, isJobPdRangeVisible } from './gantt.js';
 
 class CentralState {
@@ -53,6 +54,7 @@ class CentralState {
     // source Excel file or an old backlog snapshot.
     this.completedPdHistory = {};
     this.completedOpHistory = {}; // PD -> { step: true } operations force-completed by the user
+    this.manualOpStatus = {}; // PD -> { step: { status, overridesDone } } set by hand, see manualOpStatus.js
     // PDs cancelled (production cancelled by a notice): PD -> { reason, noticeNo, noticeDate, cancelledAt, partName, project, customer }.
     // They are taken out of the plan and never pulled back in from a newer Status Overview.
     this.cancelledPds = {};
@@ -1992,6 +1994,7 @@ class CentralState {
       const job = this.scheduledJobs[idx];
       job.status = newStatus;
       job.delayReason = delayReason;
+      this.followManualOpStatus(job, newStatus);
 
       if (job.isNest && this.nests[job.id]) {
         this.nests[job.id].status = newStatus;
@@ -2973,6 +2976,7 @@ class CentralState {
       projectMachineLists: this.projectMachineLists || {},
       completedPdHistory: this.completedPdHistory || {},
       completedOpHistory: this.completedOpHistory || {},
+      manualOpStatus: this.manualOpStatus || {},
       cancelledPds: this.cancelledPds || {},
       revisionNotices: this.revisionNotices || {},
       favoritePDs: this.favoritePDs || {},
@@ -2986,6 +2990,12 @@ class CentralState {
   }
 
   syncOverviewStatusToJobs() {
+    this.applyManualOpStatusToMap(this._pdOpStatusMap);
+    this._syncImportedStatusToJobs();
+    this.applyManualOpStatusToJobs();
+  }
+
+  _syncImportedStatusToJobs() {
     const hasOpMap = this.pdOpStatusMap && Object.keys(this.pdOpStatusMap).length > 0;
     const hasMats = this.planMaterials && Object.keys(this.planMaterials).length > 0;
     const hasDwg = this.dwgToPdMap && Object.keys(this.dwgToPdMap).length > 0;
@@ -3318,6 +3328,7 @@ class CentralState {
         this.completedOpHistory = data.completedOpHistory;
         if (this._pdOpStatusMap) this._applyCompletedOpHistory(this._pdOpStatusMap);
       }
+      if (data.manualOpStatus && typeof data.manualOpStatus === 'object') this.manualOpStatus = data.manualOpStatus;
       if (data.priorityColors) this.priorityColors = data.priorityColors;
       if (data.projectColors) this.projectColors = data.projectColors;
       if (data.customerColors) this.customerColors = data.customerColors;
@@ -3386,6 +3397,7 @@ class CentralState {
         }
       }
       this._applyCompletedOpHistory(next);
+      this.applyManualOpStatusToMap(next);
     }
     this._pdOpStatusMap = next;
   }
@@ -4091,6 +4103,8 @@ class CentralState {
     }
   }
 }
+
+Object.assign(CentralState.prototype, manualOpStatusMethods);
 
 // Export a singleton state instance
 export const state = new CentralState();
