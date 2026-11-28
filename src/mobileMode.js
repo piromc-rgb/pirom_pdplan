@@ -186,91 +186,59 @@ export class MobileModeController {
       if (e.target.closest('.mm-tq-drag')) return;
       this.push({ screen: 'terminal-job', jobId: el.dataset.job });
     }));
-    this.initQueueDrag(s.kioskMachine);
+    this.initQueueReorder(s.kioskMachine);
     if (highlightId) {
       const target = this.body.querySelector(`.mm-tq-job[data-job="${CSS.escape(highlightId)}"]`);
       if (target) target.scrollIntoView({ block: 'center' });
     }
   }
 
-  // Long-press-free drag (pointer events work for touch and mouse alike): grabbing a card's "⠿" handle and
-  // dragging it up/down reorders this station's Active Queue (Completed jobs are filtered out of the list
-  // already, so every card here is reorderable). On release, the new order is repacked into sequential
-  // startHour values and committed (mobile has no separate Save step).
-  initQueueDrag(machine) {
-    const listJobs = () => Array.from(this.body.querySelectorAll('.mm-tq-job'));
-    let dragEl = null, placeholder = null, baseTop = 0, baseLeft = 0, startY = 0, originalOrder = [];
-
-    const onPointerMove = (e) => {
-      if (!dragEl) return;
-      e.preventDefault();
-      const dy = e.clientY - startY;
-      dragEl.style.top = `${baseTop + dy}px`;
-      const siblings = listJobs().filter(el => el !== dragEl);
-      let target = null;
-      for (const sib of siblings) {
-        const rect = sib.getBoundingClientRect();
-        if (e.clientY < rect.top + rect.height / 2) { target = sib; break; }
-      }
-      const parent = placeholder.parentElement;
-      if (target) parent.insertBefore(placeholder, target);
-      else parent.appendChild(placeholder);
-    };
-
-    const cleanupDrag = () => {
-      document.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerup', onPointerUp);
-      document.removeEventListener('pointercancel', onPointerUp);
-    };
-
-    const onPointerUp = () => {
-      if (!dragEl) return;
-      cleanupDrag();
-      placeholder.replaceWith(dragEl);
-      dragEl.style.position = '';
-      dragEl.style.top = '';
-      dragEl.style.left = '';
-      dragEl.style.width = '';
-      dragEl.style.zIndex = '';
-      dragEl.style.boxShadow = '';
-      dragEl.style.pointerEvents = '';
-      const newOrder = listJobs().map(el => el.dataset.job);
-      dragEl = null;
-      if (newOrder.join('|') === originalOrder.join('|')) return; // tap, not an actual reorder
-      const moved = this.state.reorderMachineQueue(machine, newOrder);
-      if (moved) {
-        if (typeof this.state.savePlanToFile === 'function') this.state.savePlanToFile(true);
-        this.showStepToast('🔀 จัดลำดับคิวใหม่แล้ว');
-      }
-      this.render(false);
-    };
-
+  // Tapping a card's "⠿" handle asks to confirm, then jumps that job straight to queue position 1 of this
+  // station (ahead of every other not-yet-completed job here) - simpler and more reliable on a touchscreen
+  // than free dragging.
+  initQueueReorder(machine) {
     this.body.querySelectorAll('.mm-tq-drag').forEach(handle => {
-      handle.addEventListener('pointerdown', (e) => {
+      handle.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const card = handle.closest('.mm-tq-job');
-        if (!card) return;
-        originalOrder = listJobs().map(el => el.dataset.job);
-        const rect = card.getBoundingClientRect();
-        baseTop = rect.top;
-        baseLeft = rect.left;
-        startY = e.clientY;
-        placeholder = document.createElement('div');
-        placeholder.style.cssText = `height:${rect.height}px;margin-bottom:8px;border:2px dashed #94a3b8;border-radius:10px;background:rgba(148,163,184,0.12);`;
-        card.before(placeholder);
-        dragEl = card;
-        card.style.position = 'fixed';
-        card.style.top = `${baseTop}px`;
-        card.style.left = `${baseLeft}px`;
-        card.style.width = `${rect.width}px`;
-        card.style.zIndex = '999';
-        card.style.boxShadow = '0 8px 20px rgba(0,0,0,0.25)';
-        card.style.pointerEvents = 'none';
-        document.addEventListener('pointermove', onPointerMove, { passive: false });
-        document.addEventListener('pointerup', onPointerUp);
-        document.addEventListener('pointercancel', onPointerUp);
+        if (card) this.openMoveToFrontSheet(machine, card.dataset.job);
       });
+    });
+  }
+
+  openMoveToFrontSheet(machine, jobId) {
+    this.closeStepSheet();
+    const s = this.state;
+    const job = (s.scheduledJobs || []).find(j => j.id === jobId);
+    if (!job) return;
+    const stepLabel = job.stepNum ? `[${job.stepNum}]` : '';
+    const box = document.createElement('div');
+    box.id = 'mm-step-sheet';
+    box.style.cssText = 'position:absolute;inset:0;z-index:6;background:rgba(15,23,42,0.55);display:flex;align-items:flex-end;';
+    box.innerHTML = `<div style="width:100%;background:#fff;padding:14px 12px 18px;border-radius:14px 14px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.3);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:15px;">🔀 ย้ายไปคิวที่ 1</b><button type="button" id="mm-mf-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
+      <div style="font-size:13px;color:#334155;margin-bottom:14px;">ย้าย <b>${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> ไปเรียงเป็นคิวที่ 1 ของสถานีนี้ ใช่หรือไม่?</div>
+      <button type="button" id="mm-mf-confirm" style="width:100%;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:14px;border-radius:8px;padding:11px;">ยืนยัน</button>
+    </div>`;
+    this.el.appendChild(box);
+    const close = () => this.closeStepSheet();
+    box.querySelector('#mm-mf-close').addEventListener('click', close);
+    box.addEventListener('click', (e) => { if (e.target === box) close(); });
+    box.querySelector('#mm-mf-confirm').addEventListener('click', () => {
+      const others = (s.scheduledJobs || [])
+        .filter(j => j.machine === machine && j.status !== 'Completed' && j.id !== jobId)
+        .sort((a, b) => a.startHour - b.startHour)
+        .map(j => j.id);
+      const moved = s.reorderMachineQueue(machine, [jobId, ...others]);
+      if (moved) {
+        if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+        this.showStepToast('🔀 ย้ายไปคิวที่ 1 แล้ว');
+      } else {
+        this.showStepToast('ℹ️ อยู่คิวที่ 1 อยู่แล้ว');
+      }
+      close();
+      this.render(false);
     });
   }
 
