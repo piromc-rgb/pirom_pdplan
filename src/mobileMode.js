@@ -106,9 +106,12 @@ export class MobileModeController {
     else if (cur.screen === 'wc') this.renderWorkCenters();
     else if (cur.screen === 'daily') this.renderDaily(cur);
     else if (cur.screen === 'pd') this.renderPd(cur);
-    else if (cur.screen === 'terminal') this.renderTerminal();
+    else if (cur.screen === 'terminal') this.renderTerminal(cur);
     else if (cur.screen === 'terminal-job') this.renderTerminalJob(cur);
-    this.body.scrollTop = resetScroll ? 0 : scroll;
+    // renderTerminal already scrolled to the highlighted card itself - don't stomp on that
+    if (!(cur.screen === 'terminal' && cur.highlightJobId)) {
+      this.body.scrollTop = resetScroll ? 0 : scroll;
+    }
   }
 
   // ---- Screen 0: pick Work Center Overview (read-only schedule) or Work Center Terminal (clock in/out) --------
@@ -141,9 +144,10 @@ export class MobileModeController {
     return (s.workCenterOrder || []).filter(m => s.workCenters[m]);
   }
 
-  renderTerminal() {
+  renderTerminal(cur = {}) {
     const s = this.state;
     this.title.textContent = 'Work Center Terminal';
+    const highlightId = cur.highlightJobId;
     const machines = this.getTerminalMachines();
     if (machines.length && !machines.includes(s.kioskMachine)) s.kioskMachine = machines[0];
     const options = machines.map(m => `<option value="${esc(m)}" ${m === s.kioskMachine ? 'selected' : ''}>${esc(s.getMachineDisplayName(m))}</option>`).join('');
@@ -154,10 +158,19 @@ export class MobileModeController {
       const col = TERMINAL_STATUS_COLORS[tag] || TERMINAL_STATUS_COLORS.Scheduled;
       const a = s.workingHourToDate(job.startHour);
       const stepLabel = job.stepNum ? `[${job.stepNum}]` : '';
-      return `<div class="mm-tq-job" data-job="${esc(job.id)}" style="background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${col.fg};">
-        <b style="font-size:14px;">${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> <span style="font-size:12px;font-weight:700;color:${col.fg};">- ${esc(tag)}</span>
-        <div style="font-size:12.5px;color:#475569;margin-top:2px;">${esc(job.stepName || '')}</div>
-        <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Customer: ${esc(job.customer || '-')} · Est: ${Number(job.estHours || 0).toFixed(2)}h (Start: ${pad2(a.getDate())}/${pad2(a.getMonth() + 1)}/${a.getFullYear()} ${pad2(a.getHours())}:${pad2(a.getMinutes())})</div>
+      const isHighlight = job.id === highlightId;
+      const pending = job.status !== 'Completed';
+      const bg = isHighlight ? '#fee2e2' : '#fff';
+      const border = isHighlight ? '#dc2626' : col.fg;
+      // Only not-yet-completed jobs can be dragged to resequence the queue
+      const dragHandle = pending ? '<div class="mm-tq-drag" style="flex:0 0 auto;padding:4px 6px;margin:-4px -4px -4px 4px;font-size:20px;line-height:1;color:#94a3b8;touch-action:none;cursor:grab;">⠿</div>' : '';
+      return `<div class="mm-tq-job" data-job="${esc(job.id)}" data-pending="${pending ? '1' : '0'}" style="background:${bg};border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${border};display:flex;align-items:flex-start;">
+        <div style="flex:1;min-width:0;">
+          <b style="font-size:14px;">${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> <span style="font-size:12px;font-weight:700;color:${col.fg};">- ${esc(tag)}</span>
+          <div style="font-size:12.5px;color:#475569;margin-top:2px;">${esc(job.stepName || '')}</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Customer: ${esc(job.customer || '-')} · Est: ${Number(job.estHours || 0).toFixed(2)}h (Start: ${pad2(a.getDate())}/${pad2(a.getMonth() + 1)}/${a.getFullYear()} ${pad2(a.getHours())}:${pad2(a.getMinutes())})</div>
+        </div>
+        ${dragHandle}
       </div>`;
     }).join('');
 
@@ -171,7 +184,95 @@ export class MobileModeController {
     `;
     const sel = this.body.querySelector('#mm-tq-station');
     if (sel) sel.addEventListener('change', (e) => { s.setKioskMachine(e.target.value); this.render(true); });
-    this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', () => this.push({ screen: 'terminal-job', jobId: el.dataset.job })));
+    this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', (e) => {
+      if (e.target.closest('.mm-tq-drag')) return;
+      this.push({ screen: 'terminal-job', jobId: el.dataset.job });
+    }));
+    this.initQueueDrag(s.kioskMachine);
+    if (highlightId) {
+      const target = this.body.querySelector(`.mm-tq-job[data-job="${CSS.escape(highlightId)}"]`);
+      if (target) target.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  // Long-press-free drag (pointer events work for touch and mouse alike): grabbing a card's "⠿" handle and
+  // dragging it up/down reorders the not-yet-completed jobs in this station's Active Queue. On release, the
+  // new order is repacked into sequential startHour values and committed (mobile has no separate Save step).
+  initQueueDrag(machine) {
+    const listJobs = () => Array.from(this.body.querySelectorAll('.mm-tq-job[data-pending="1"]'));
+    let dragEl = null, placeholder = null, baseTop = 0, baseLeft = 0, startY = 0, originalOrder = [];
+
+    const onPointerMove = (e) => {
+      if (!dragEl) return;
+      e.preventDefault();
+      const dy = e.clientY - startY;
+      dragEl.style.top = `${baseTop + dy}px`;
+      const siblings = listJobs().filter(el => el !== dragEl);
+      let target = null;
+      for (const sib of siblings) {
+        const rect = sib.getBoundingClientRect();
+        if (e.clientY < rect.top + rect.height / 2) { target = sib; break; }
+      }
+      const parent = placeholder.parentElement;
+      if (target) parent.insertBefore(placeholder, target);
+      else parent.appendChild(placeholder);
+    };
+
+    const cleanupDrag = () => {
+      document.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointercancel', onPointerUp);
+    };
+
+    const onPointerUp = () => {
+      if (!dragEl) return;
+      cleanupDrag();
+      placeholder.replaceWith(dragEl);
+      dragEl.style.position = '';
+      dragEl.style.top = '';
+      dragEl.style.left = '';
+      dragEl.style.width = '';
+      dragEl.style.zIndex = '';
+      dragEl.style.boxShadow = '';
+      dragEl.style.pointerEvents = '';
+      const newOrder = listJobs().map(el => el.dataset.job);
+      dragEl = null;
+      if (newOrder.join('|') === originalOrder.join('|')) return; // tap, not an actual reorder
+      const moved = this.state.reorderMachineQueue(machine, newOrder);
+      if (moved) {
+        if (typeof this.state.savePlanToFile === 'function') this.state.savePlanToFile(true);
+        this.showStepToast('🔀 จัดลำดับคิวใหม่แล้ว');
+      }
+      this.render(false);
+    };
+
+    this.body.querySelectorAll('.mm-tq-drag').forEach(handle => {
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const card = handle.closest('.mm-tq-job');
+        if (!card) return;
+        originalOrder = listJobs().map(el => el.dataset.job);
+        const rect = card.getBoundingClientRect();
+        baseTop = rect.top;
+        baseLeft = rect.left;
+        startY = e.clientY;
+        placeholder = document.createElement('div');
+        placeholder.style.cssText = `height:${rect.height}px;margin-bottom:8px;border:2px dashed #94a3b8;border-radius:10px;background:rgba(148,163,184,0.12);`;
+        card.before(placeholder);
+        dragEl = card;
+        card.style.position = 'fixed';
+        card.style.top = `${baseTop}px`;
+        card.style.left = `${baseLeft}px`;
+        card.style.width = `${rect.width}px`;
+        card.style.zIndex = '999';
+        card.style.boxShadow = '0 8px 20px rgba(0,0,0,0.25)';
+        card.style.pointerEvents = 'none';
+        document.addEventListener('pointermove', onPointerMove, { passive: false });
+        document.addEventListener('pointerup', onPointerUp);
+        document.addEventListener('pointercancel', onPointerUp);
+      });
+    });
   }
 
   // ---- Work Center Terminal: job detail + Start Setup / Start Run / Pause-Delay / Complete Job -------------
@@ -313,6 +414,27 @@ export class MobileModeController {
     if (box) box.remove();
   }
 
+  // The step currently Active (or Running), else whichever job's scheduled window contains right now,
+  // else the first Ready to Start step, else the earliest not-yet-completed step: same priority order as
+  // the desktop PD search's "active station" lookup (gantt.js showPdSearchModal).
+  findActivePdJob(woId) {
+    const s = this.state;
+    const opMap = (s.pdOpStatusMap && s.pdOpStatusMap[woId]) || {};
+    const jobs = (s.scheduledJobs || []).filter(j => (j.woId || j.id) === woId).sort((a, b) => a.stepNum - b.stepNum);
+    if (!jobs.length) return null;
+    const statusOf = (j) => String(opMap[String(j.stepNum)] || j.status || '').trim().toLowerCase();
+    let hit = jobs.find(j => ['active', 'running'].includes(statusOf(j)));
+    if (hit) return hit;
+    const nowWH = typeof s.dateToWorkingHour === 'function' ? s.dateToWorkingHour(new Date()) : null;
+    if (nowWH !== null) {
+      hit = jobs.find(j => j.status !== 'Completed' && nowWH >= j.startHour && nowWH <= j.startHour + (j.estHours || 0));
+      if (hit) return hit;
+    }
+    hit = jobs.find(j => statusOf(j) === 'ready to start');
+    if (hit) return hit;
+    return jobs.find(j => j.status !== 'Completed') || jobs[0];
+  }
+
   goToPd(text) {
     const box = this.el.querySelector('#mm-search-sheet');
     const msg = box && box.querySelector('#mm-s-msg');
@@ -320,6 +442,17 @@ export class MobileModeController {
     if (!id) { if (msg) msg.textContent = 'กรุณากรอกเลข PD'; return false; }
     if (!this.pdExists(id)) { if (msg) msg.textContent = `ไม่พบ ${id}`; return false; }
     this.closeSearch();
+    // In Work Center Terminal, jump straight to that PD's active station queue (highlighted) instead of
+    // the generic read-only PD detail screen, so the operator can act on it from where they already are.
+    const inTerminal = this.stack.some(e => e.screen === 'terminal' || e.screen === 'terminal-job');
+    if (inTerminal) {
+      const job = this.findActivePdJob(id);
+      if (job) {
+        this.state.setKioskMachine(job.machine);
+        this.push({ screen: 'terminal', highlightJobId: job.id });
+        return true;
+      }
+    }
     this.push({ screen: 'pd', pdId: id });
     return true;
   }
