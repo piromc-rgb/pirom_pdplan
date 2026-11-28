@@ -193,32 +193,41 @@ export class MobileModeController {
     }
   }
 
-  // Tapping a card's "⠿" handle asks to confirm, then jumps that job straight to queue position 1 of this
-  // station (ahead of every other not-yet-completed job here) - simpler and more reliable on a touchscreen
-  // than free dragging.
+  // Tapping a card's "⠿" handle asks to confirm, then jumps that job straight to a chosen queue position of
+  // this station (defaulting to position 1, ahead of every other not-yet-completed job here) - simpler and
+  // more reliable on a touchscreen than free dragging.
   initQueueReorder(machine) {
     this.body.querySelectorAll('.mm-tq-drag').forEach(handle => {
       handle.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const card = handle.closest('.mm-tq-job');
-        if (card) this.openMoveToFrontSheet(machine, card.dataset.job);
+        if (card) this.openMoveQueueSheet(machine, card.dataset.job);
       });
     });
   }
 
-  openMoveToFrontSheet(machine, jobId) {
+  openMoveQueueSheet(machine, jobId) {
     this.closeStepSheet();
     const s = this.state;
     const job = (s.scheduledJobs || []).find(j => j.id === jobId);
     if (!job) return;
+    const others = (s.scheduledJobs || [])
+      .filter(j => j.machine === machine && j.status !== 'Completed' && j.id !== jobId)
+      .sort((a, b) => a.startHour - b.startHour)
+      .map(j => j.id);
+    const total = others.length + 1;
+    const posOptions = Array.from({ length: total }, (_, i) => i + 1)
+      .map(n => `<option value="${n}" ${n === 1 ? 'selected' : ''}>${n}</option>`).join('');
     const stepLabel = job.stepNum ? `[${job.stepNum}]` : '';
     const box = document.createElement('div');
     box.id = 'mm-step-sheet';
     box.style.cssText = 'position:absolute;inset:0;z-index:6;background:rgba(15,23,42,0.55);display:flex;align-items:flex-end;';
     box.innerHTML = `<div style="width:100%;background:#fff;padding:14px 12px 18px;border-radius:14px 14px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.3);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:15px;">🔀 ย้ายไปคิวที่ 1</b><button type="button" id="mm-mf-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
-      <div style="font-size:13px;color:#334155;margin-bottom:14px;">ย้าย <b>${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> ไปเรียงเป็นคิวที่ 1 ของสถานีนี้ ใช่หรือไม่?</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:15px;">🔀 ย้ายคิวงาน</b><button type="button" id="mm-mf-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
+      <div style="font-size:13px;color:#334155;margin-bottom:14px;">ย้าย <b>${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> ไปเรียงเป็นคิวที่
+        <select id="mm-mf-pos" style="display:inline-block;width:auto;font-size:13px;font-weight:700;padding:3px 8px;border:1.5px solid #94a3b8;border-radius:6px;margin:0 2px;">${posOptions}</select>
+        ของสถานีนี้ ใช่หรือไม่?</div>
       <button type="button" id="mm-mf-confirm" style="width:100%;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:14px;border-radius:8px;padding:11px;">ยืนยัน</button>
     </div>`;
     this.el.appendChild(box);
@@ -226,16 +235,15 @@ export class MobileModeController {
     box.querySelector('#mm-mf-close').addEventListener('click', close);
     box.addEventListener('click', (e) => { if (e.target === box) close(); });
     box.querySelector('#mm-mf-confirm').addEventListener('click', () => {
-      const others = (s.scheduledJobs || [])
-        .filter(j => j.machine === machine && j.status !== 'Completed' && j.id !== jobId)
-        .sort((a, b) => a.startHour - b.startHour)
-        .map(j => j.id);
-      const moved = s.reorderMachineQueue(machine, [jobId, ...others]);
+      const pos = parseInt(box.querySelector('#mm-mf-pos').value, 10) || 1;
+      const idx = Math.min(Math.max(pos - 1, 0), others.length);
+      const newOrder = [...others.slice(0, idx), jobId, ...others.slice(idx)];
+      const moved = s.reorderMachineQueue(machine, newOrder);
       if (moved) {
         if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
-        this.showStepToast('🔀 ย้ายไปคิวที่ 1 แล้ว');
+        this.showStepToast(`🔀 ย้ายไปคิวที่ ${pos} แล้ว`);
       } else {
-        this.showStepToast('ℹ️ อยู่คิวที่ 1 อยู่แล้ว');
+        this.showStepToast(`ℹ️ อยู่คิวที่ ${pos} อยู่แล้ว`);
       }
       close();
       this.render(false);
