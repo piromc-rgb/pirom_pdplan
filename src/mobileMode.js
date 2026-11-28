@@ -16,8 +16,8 @@ const MAT_TONES = { ok: '#15803d', warn: '#b45309', info: '#0369a1', old: '#5b21
 const TERMINAL_STATUS_COLORS = {
   Scheduled: { bg: '#e2e8f0', fg: '#475569' },
   Setup: { bg: '#ede9fe', fg: '#5b21b6' },
-  Running: { bg: '#dbeafe', fg: '#1d4ed8' },
-  Paused: { bg: '#fef3c7', fg: '#b45309' },
+  Running: { bg: '#fef9c3', fg: '#854d0e' },
+  Paused: { bg: '#ffedd5', fg: '#c2410c' },
   Completed: { bg: '#dcfce7', fg: '#166534' },
   Blocked: { bg: '#fee2e2', fg: '#b91c1c' }
 };
