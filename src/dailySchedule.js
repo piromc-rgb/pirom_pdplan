@@ -93,7 +93,7 @@ export class DailyScheduleController {
       if (viewMode) {
         this.viewModeSelect.value = viewMode;
       } else if (!this.viewModeSelect.value) {
-        this.viewModeSelect.value = 'monthly';
+        this.viewModeSelect.value = 'all';
       }
     }
 
@@ -277,33 +277,15 @@ export class DailyScheduleController {
         this.dateLabel.textContent = this.formatThaiWeek(this.selectedDate);
       } else if (viewMode === 'monthly') {
         this.dateLabel.textContent = this.formatThaiMonth(this.selectedDate);
+      } else if (viewMode === 'all') {
+        this.dateLabel.textContent = 'แผนผลิตทั้งหมด';
       }
     }
+    // "All" has no period to step through
+    [this.btnPrevDay, this.btnNextDay].forEach(btn => { if (btn) btn.style.visibility = viewMode === 'all' ? 'hidden' : ''; });
     
-    // Filter scheduled jobs for this machine based on mode
-    const targetJobs = this.state.scheduledJobs.filter(job => {
-      if (job.machine !== this.selectedMachine) return false;
-      if (job.status === 'Completed') return false;
-
-      const jobDate = this.state.workingHourToDate(job.startHour);
-      
-      if (viewMode === 'daily') {
-        return jobDate.getFullYear() === this.selectedDate.getFullYear() &&
-               jobDate.getMonth() === this.selectedDate.getMonth() &&
-               jobDate.getDate() === this.selectedDate.getDate();
-      } else if (viewMode === 'weekly') {
-        const { monday, sunday } = this.getWeekRange(this.selectedDate);
-        const startOfWeek = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 0, 0, 0);
-        const endOfWeek = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate(), 23, 59, 59);
-        return jobDate >= startOfWeek && jobDate <= endOfWeek;
-      } else if (viewMode === 'monthly') {
-        return jobDate.getFullYear() === this.selectedDate.getFullYear() &&
-               jobDate.getMonth() === this.selectedDate.getMonth();
-      }
-      return false;
-    });
-    
-    targetJobs.sort((a, b) => a.startHour - b.startHour);
+    // Scheduled jobs for this machine based on mode
+    const targetJobs = this.getJobsForMachineInPeriod(this.selectedMachine, viewMode);
 
     this.timelineContainer.innerHTML = '';
 
@@ -512,7 +494,7 @@ export class DailyScheduleController {
     });
   }
 
-  // Jobs of one machine that fall inside the period currently selected in the modal (day / week / month)
+  // Jobs of one machine (not yet Completed) inside the period selected in the modal (all / day / week / month)
   getJobsForMachineInPeriod(machine, viewMode) {
     const { monday, sunday } = this.getWeekRange(this.selectedDate);
     const startOfWeek = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 0, 0, 0);
@@ -520,6 +502,7 @@ export class DailyScheduleController {
     return this.state.scheduledJobs.filter(job => {
       if (job.machine !== machine) return false;
       if (job.status === 'Completed') return false;
+      if (viewMode === 'all') return true;
       const d = this.state.workingHourToDate(job.startHour);
       if (viewMode === 'daily') {
         return d.getFullYear() === this.selectedDate.getFullYear() && d.getMonth() === this.selectedDate.getMonth() && d.getDate() === this.selectedDate.getDate();
@@ -565,7 +548,8 @@ export class DailyScheduleController {
       return;
     }
     const viewMode = this.viewModeSelect ? this.viewModeSelect.value : 'daily';
-    const periodLabel = viewMode === 'weekly' ? this.formatThaiWeek(this.selectedDate)
+    const periodLabel = viewMode === 'all' ? 'แผนผลิตทั้งหมด'
+      : viewMode === 'weekly' ? this.formatThaiWeek(this.selectedDate)
       : viewMode === 'monthly' ? this.formatThaiMonth(this.selectedDate)
       : this.formatThaiDate(this.selectedDate);
 
@@ -655,30 +639,8 @@ export class DailyScheduleController {
     
     const viewMode = this.viewModeSelect ? this.viewModeSelect.value : 'daily';
     
-    // Filter scheduled jobs for this machine based on mode
-    const targetJobs = this.state.scheduledJobs.filter(job => {
-      if (job.machine !== this.selectedMachine) return false;
-      if (job.status === 'Completed') return false;
-
-      const jobDate = this.state.workingHourToDate(job.startHour);
-      
-      if (viewMode === 'daily') {
-        return jobDate.getFullYear() === this.selectedDate.getFullYear() &&
-               jobDate.getMonth() === this.selectedDate.getMonth() &&
-               jobDate.getDate() === this.selectedDate.getDate();
-      } else if (viewMode === 'weekly') {
-        const { monday, sunday } = this.getWeekRange(this.selectedDate);
-        const startOfWeek = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 0, 0, 0);
-        const endOfWeek = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate(), 23, 59, 59);
-        return jobDate >= startOfWeek && jobDate <= endOfWeek;
-      } else if (viewMode === 'monthly') {
-        return jobDate.getFullYear() === this.selectedDate.getFullYear() &&
-               jobDate.getMonth() === this.selectedDate.getMonth();
-      }
-      return false;
-    });
-    
-    targetJobs.sort((a, b) => a.startHour - b.startHour);
+    // Scheduled jobs for this machine based on mode
+    const targetJobs = this.getJobsForMachineInPeriod(this.selectedMachine, viewMode);
     
     const wcName = this.state.workCenters[this.selectedMachine]?.name || this.selectedMachine;
     
@@ -691,6 +653,9 @@ export class DailyScheduleController {
     } else if (viewMode === 'monthly') {
       reportTitle = 'แผนการผลิตประจำเดือน (Monthly Production Plan)';
       dateRangeStr = this.formatThaiMonth(this.selectedDate);
+    } else if (viewMode === 'all') {
+      reportTitle = 'แผนการผลิตทั้งหมด (All Production Plan)';
+      dateRangeStr = 'ทั้งหมด';
     }
     
     // Create print content
