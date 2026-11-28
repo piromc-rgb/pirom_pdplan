@@ -16,8 +16,8 @@ const MAT_TONES = { ok: '#15803d', warn: '#b45309', info: '#0369a1', old: '#5b21
 const TERMINAL_STATUS_COLORS = {
   Scheduled: { bg: '#e2e8f0', fg: '#475569' },
   Setup: { bg: '#ede9fe', fg: '#5b21b6' },
-  Running: { bg: '#dbeafe', fg: '#1d4ed8' },
-  Paused: { bg: '#fef3c7', fg: '#b45309' },
+  Running: { bg: '#fef9c3', fg: '#854d0e' },
+  Paused: { bg: '#ffedd5', fg: '#c2410c' },
   Completed: { bg: '#dcfce7', fg: '#166534' },
   Blocked: { bg: '#fee2e2', fg: '#b91c1c' }
 };
@@ -526,19 +526,9 @@ export class MobileModeController {
     const machine = cur.machine;
     const dsc = s.dailyScheduleController;
     this.title.textContent = s.getMachineDisplayName(machine);
-    const d = this.date;
-    const jobs = (s.scheduledJobs || []).filter(j => {
-      if (j.machine !== machine || j.status === 'Completed') return false;
-      const jd = s.workingHourToDate(j.startHour);
-      return jd.getFullYear() === d.getFullYear() && jd.getMonth() === d.getMonth() && jd.getDate() === d.getDate();
-    }).sort((a, b) => a.startHour - b.startHour);
-
-    const dateText = dsc && dsc.formatThaiDate ? dsc.formatThaiDate(d) : d.toDateString();
-    const nav = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;">
-      <button type="button" id="mm-prev" style="flex:0 0 44px;height:44px;border:none;border-radius:10px;background:#fff;font-size:20px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">◀</button>
-      <div style="flex:1;text-align:center;font-size:14px;font-weight:700;background:#fff;border-radius:10px;padding:12px 4px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">${esc(dateText)}</div>
-      <button type="button" id="mm-next" style="flex:0 0 44px;height:44px;border:none;border-radius:10px;background:#fff;font-size:20px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">▶</button>
-    </div>`;
+    // Every not-yet-closed PD at this station, in production plan order - not limited to one day
+    const jobs = (s.scheduledJobs || []).filter(j => j.machine === machine && j.status !== 'Completed').sort((a, b) => a.startHour - b.startHour);
+    const nav = `<div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">PD ที่ยังไม่ Close (${jobs.length})</div>`;
 
     const cards = jobs.map(job => {
       const a = s.workingHourToDate(job.startHour);
@@ -562,11 +552,16 @@ export class MobileModeController {
       const chain = [prev && `<span style="color:#15803d;">${icon(i - 1)}${esc(prev)}</span>`, `<b style="border:1.5px solid #16a34a;border-radius:4px;padding:0 4px;">${icon(i)}${esc(cur)}</b>`, next && `<span>${icon(i + 1)}${esc(next)}</span>`].filter(Boolean).join(' › ');
       const iss = s.getStepMaterialIssueSummary(job.woId, job.stepNum);
       const mat = iss ? `<div style="font-size:12px;margin-top:4px;">📦 <b style="color:${MAT_TONES[iss.tone] || '#0369a1'};">${esc(iss.label)}</b></div>` : '';
+      const fmtDT = (x) => `${pad2(x.getDate())}/${pad2(x.getMonth() + 1)} ${pad2(x.getHours())}:${pad2(x.getMinutes())}`;
+      const execTag = job.status || 'Scheduled';
+      const execCol = TERMINAL_STATUS_COLORS[execTag] || TERMINAL_STATUS_COLORS.Scheduled;
+      const execChip = `<span style="background:${execCol.bg};color:${execCol.fg};font-size:10.5px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;">${esc(execTag)}</span>`;
       return `<div class="mm-job" data-pd="${esc(job.woId)}" style="background:#fff;border-radius:10px;border-left:5px solid #0ea5e9;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
-          <b style="font-size:15px;">${pad2(a.getHours())}:${pad2(a.getMinutes())} - ${pad2(b.getHours())}:${pad2(b.getMinutes())}</b>
-          <span style="font-size:11.5px;color:#64748b;">${job.estHours.toFixed(2)} h</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <b style="font-size:14px;">${fmtDT(a)} - ${fmtDT(b)}</b>
+          ${execChip}
         </div>
+        <div style="font-size:11.5px;color:#64748b;margin-top:2px;">${job.estHours.toFixed(2)} h</div>
         <div style="margin-top:4px;"><span class="mm-pd" style="color:#2563eb;font-weight:700;text-decoration:underline;font-size:14px;">${s.isFastTrackPd(job.woId) ? '⚡ ' : ''}${esc(job.woId)}</span> <span style="font-size:12px;color:#64748b;">· ${esc(job.qty)} pcs · ${esc(job.project || '')}</span></div>
         <div style="font-size:13px;margin-top:2px;">${esc(job.partName || '')}</div>
         ${mat}
@@ -574,10 +569,7 @@ export class MobileModeController {
       </div>`;
     }).join('');
 
-    this.body.innerHTML = nav + (cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานในวันนี้</div>');
-    const shift = (n) => { this.date = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); this.render(true); };
-    this.body.querySelector('#mm-prev').addEventListener('click', () => shift(-1));
-    this.body.querySelector('#mm-next').addEventListener('click', () => shift(1));
+    this.body.innerHTML = nav + (cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานที่ยังไม่ Close ของสถานีนี้</div>');
     this.body.querySelectorAll('.mm-job').forEach(el => el.addEventListener('click', () => this.push({ screen: 'pd', pdId: el.dataset.pd })));
   }
 

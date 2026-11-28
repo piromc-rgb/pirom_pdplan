@@ -5,6 +5,15 @@ export const DSC_ICON_ACTIVE = '<svg viewBox="0 0 100 100" width="16" height="16
 // Seated figure (red) = the PD's first Operation is still Planned (waiting)
 export const DSC_ICON_WAIT = '<svg viewBox="0 0 100 110" width="14" height="15" style="vertical-align: -3px; color: #dc2626;" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><circle cx="78" cy="18" r="12" fill="currentColor" stroke="none"/><path d="M80 36 V96" stroke-width="17"/><path d="M80 96 L48 84 L16 102" stroke-width="10"/><path d="M74 46 L66 54 L38 66" stroke-width="8"/></svg>';
 
+// Execution status chip colours - same as Mobile Mode's Work Center Terminal/Overview (mobileMode.js)
+const DSC_STATUS_COLORS = {
+  Scheduled: { bg: '#e2e8f0', fg: '#475569' },
+  Setup: { bg: '#ede9fe', fg: '#5b21b6' },
+  Running: { bg: '#fef9c3', fg: '#854d0e' },
+  Paused: { bg: '#ffedd5', fg: '#c2410c' },
+  Completed: { bg: '#dcfce7', fg: '#166534' }
+};
+
 export class DailyScheduleController {
   constructor(state) {
     this.state = state;
@@ -84,7 +93,7 @@ export class DailyScheduleController {
       if (viewMode) {
         this.viewModeSelect.value = viewMode;
       } else if (!this.viewModeSelect.value) {
-        this.viewModeSelect.value = 'daily';
+        this.viewModeSelect.value = 'monthly';
       }
     }
 
@@ -428,10 +437,15 @@ export class DailyScheduleController {
         matHtml = `<span style="display: inline-flex; gap: 14px; flex-wrap: wrap; align-items: center;"><span>Mat:</span>${mats.length === 0 ? '<strong style="color: var(--text-secondary);">ไม่มีรายการ Mat</strong>' : mats.map(m => `<span style="background: rgba(255,255,255,0.05); border: 1px solid var(--border-glass); border-radius: 4px; padding: 1px 6px;"><strong style="color: var(--accent-cyan); font-family: monospace;">${esc(m.mat)}</strong>${m.desc ? ' ' + esc(m.desc) : ''}${m.qty ? ' · Qty <strong>' + esc(m.qty) + '</strong>' : ''}</span>`).join('')}</span>`;
       }
 
+      const statusTag = job.status || 'Scheduled';
+      const statusCol = DSC_STATUS_COLORS[statusTag] || DSC_STATUS_COLORS.Scheduled;
+      const statusChip = `<span style="position: absolute; right: 10px; bottom: 8px; font-size: 9px; padding: 2px 6px; border-radius: 4px; font-weight: 700; background: ${statusCol.bg}; color: ${statusCol.fg};">${statusTag}</span>`;
+
       const card = document.createElement('div');
       card.className = 'daily-job-card';
       card.title = 'ดับเบิลคลิกเพื่อแก้ไข Production Order นี้';
       card.style.cssText = `
+        position: relative;
         display: flex;
         background: rgba(255,255,255,0.02);
         border: 1px solid var(--border-glass);
@@ -475,6 +489,7 @@ export class DailyScheduleController {
             ${opChainHtml}
           </div>`}
         </div>
+        ${statusChip}
       `;
 
       card.addEventListener('dblclick', (e) => {
