@@ -13,6 +13,14 @@ const OP_STYLES = {
   planned: { label: 'Planned', bg: '#e2e8f0', fg: '#475569' }
 };
 const MAT_TONES = { ok: '#15803d', warn: '#b45309', info: '#0369a1', old: '#5b21b6', notready: '#b91c1c', ready: '#15803d' };
+const TERMINAL_STATUS_COLORS = {
+  Scheduled: { bg: '#e2e8f0', fg: '#475569' },
+  Setup: { bg: '#ede9fe', fg: '#5b21b6' },
+  Running: { bg: '#dbeafe', fg: '#1d4ed8' },
+  Paused: { bg: '#fef3c7', fg: '#b45309' },
+  Completed: { bg: '#dcfce7', fg: '#166534' },
+  Blocked: { bg: '#fee2e2', fg: '#b91c1c' }
+};
 
 export class MobileModeController {
   constructor(state) {
@@ -70,7 +78,7 @@ export class MobileModeController {
   enter() {
     this.setOptedOut(false);
     this.active = true;
-    this.stack = [{ screen: 'wc' }];
+    this.stack = [{ screen: 'mode-select' }];
     this.date = new Date();
     this.el.classList.remove('hidden');
     document.body.classList.add('mm-active');
@@ -94,10 +102,168 @@ export class MobileModeController {
     const cur = this.stack[this.stack.length - 1];
     this.backBtn.style.visibility = this.stack.length > 1 ? 'visible' : 'hidden';
     const scroll = this.body.scrollTop;
-    if (cur.screen === 'wc') this.renderWorkCenters();
+    if (cur.screen === 'mode-select') this.renderModeSelect();
+    else if (cur.screen === 'wc') this.renderWorkCenters();
     else if (cur.screen === 'daily') this.renderDaily(cur);
     else if (cur.screen === 'pd') this.renderPd(cur);
+    else if (cur.screen === 'terminal') this.renderTerminal();
+    else if (cur.screen === 'terminal-job') this.renderTerminalJob(cur);
     this.body.scrollTop = resetScroll ? 0 : scroll;
+  }
+
+  // ---- Screen 0: pick Work Center Overview (read-only schedule) or Work Center Terminal (clock in/out) --------
+  renderModeSelect() {
+    const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
+    this.title.textContent = versionStr ? `Mobile Mode V${versionStr}` : 'Mobile Mode';
+    this.body.innerHTML = `
+      <div style="text-align:center;color:#64748b;font-size:13px;margin:12px 0 18px;">เลือกโหมดการทำงาน</div>
+      <div class="mm-mode-btn" data-mode="wc" style="background:#fff;border-radius:14px;padding:22px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
+        <div style="font-size:30px;">📊</div>
+        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Work Center Overview</div>
+        <div style="font-size:12.5px;color:#64748b;margin-top:4px;">ดูตารางงานและรายละเอียด PD ของแต่ละ Work Center</div>
+      </div>
+      <div class="mm-mode-btn" data-mode="terminal" style="background:#fff;border-radius:14px;padding:22px 16px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
+        <div style="font-size:30px;">🖥️</div>
+        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Work Center Terminal</div>
+        <div style="font-size:12.5px;color:#64748b;margin-top:4px;">เลือกสถานี ดู Active Queue และบันทึกเวลาเริ่ม/หยุด/จบงาน</div>
+      </div>
+    `;
+    this.body.querySelectorAll('.mm-mode-btn').forEach(el => el.addEventListener('click', () => {
+      const mode = el.dataset.mode;
+      if (mode === 'wc') { this.date = new Date(); this.push({ screen: 'wc' }); }
+      else if (mode === 'terminal') this.push({ screen: 'terminal' });
+    }));
+  }
+
+  // ---- Work Center Terminal: Select Station + Active Queue ------------------------------------
+  getTerminalMachines() {
+    const s = this.state;
+    return (s.workCenterOrder || []).filter(m => s.workCenters[m]);
+  }
+
+  renderTerminal() {
+    const s = this.state;
+    this.title.textContent = 'Work Center Terminal';
+    const machines = this.getTerminalMachines();
+    if (machines.length && !machines.includes(s.kioskMachine)) s.kioskMachine = machines[0];
+    const options = machines.map(m => `<option value="${esc(m)}" ${m === s.kioskMachine ? 'selected' : ''}>${esc(s.getMachineDisplayName(m))}</option>`).join('');
+    const jobs = (s.scheduledJobs || []).filter(j => j.machine === s.kioskMachine).sort((a, b) => a.startHour - b.startHour);
+    const cards = jobs.map(job => {
+      const blocked = s.isStepBlocked(job.id);
+      const tag = blocked ? 'Blocked' : (job.status || 'Scheduled');
+      const col = TERMINAL_STATUS_COLORS[tag] || TERMINAL_STATUS_COLORS.Scheduled;
+      const a = s.workingHourToDate(job.startHour);
+      const stepLabel = job.stepNum ? `[${job.stepNum}]` : '';
+      return `<div class="mm-tq-job" data-job="${esc(job.id)}" style="background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${col.fg};">
+        <b style="font-size:14px;">${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> <span style="font-size:12px;font-weight:700;color:${col.fg};">- ${esc(tag)}</span>
+        <div style="font-size:12.5px;color:#475569;margin-top:2px;">${esc(job.stepName || '')}</div>
+        <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Customer: ${esc(job.customer || '-')} · Est: ${Number(job.estHours || 0).toFixed(2)}h (Start: ${pad2(a.getDate())}/${pad2(a.getMonth() + 1)}/${a.getFullYear()} ${pad2(a.getHours())}:${pad2(a.getMinutes())})</div>
+      </div>`;
+    }).join('');
+
+    this.body.innerHTML = `
+      <div style="background:#fff;border-radius:10px;padding:12px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+        <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">1. Select Station</div>
+        <select id="mm-tq-station" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;">${options}</select>
+      </div>
+      <div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">Active Queue (Current Schedule)</div>
+      ${cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานในคิวของสถานีนี้</div>'}
+    `;
+    const sel = this.body.querySelector('#mm-tq-station');
+    if (sel) sel.addEventListener('change', (e) => { s.setKioskMachine(e.target.value); this.render(true); });
+    this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', () => this.push({ screen: 'terminal-job', jobId: el.dataset.job })));
+  }
+
+  // ---- Work Center Terminal: job detail + Start Setup / Start Run / Pause-Delay / Complete Job -------------
+  renderTerminalJob(cur) {
+    const s = this.state;
+    const job = (s.scheduledJobs || []).find(j => j.id === cur.jobId);
+    if (!job) { this.back(); return; }
+    this.title.textContent = `${job.woId || job.id} Step [${job.stepNum || ''}]`;
+    const blocked = s.isStepBlocked(job.id);
+    const tag = blocked ? 'Blocked' : (job.status || 'Scheduled');
+    const col = TERMINAL_STATUS_COLORS[tag] || TERMINAL_STATUS_COLORS.Scheduled;
+
+    const a = s.workingHourToDate(job.startHour);
+    const b = s.workingHourToDate(job.startHour + job.estHours);
+    const dueHour = typeof s.getScaledDueHour === 'function' ? s.getScaledDueHour(job) : null;
+    const due = dueHour != null ? s.workingHourToDate(dueHour) : null;
+    const fmtD = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+    const fmtDT = (d) => `${fmtD(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+    const disabled = {
+      setup: blocked || job.status !== 'Scheduled',
+      run: blocked || !['Scheduled', 'Setup', 'Paused'].includes(job.status || 'Scheduled'),
+      pause: blocked || !['Setup', 'Running'].includes(job.status),
+      complete: blocked || job.status !== 'Running'
+    };
+    const btn = (key, id, label) => `<button type="button" id="${id}" ${disabled[key] ? 'disabled' : ''} style="padding:14px 8px;border:none;border-radius:10px;font-size:13.5px;font-weight:700;background:${disabled[key] ? '#e2e8f0' : '#2563eb'};color:${disabled[key] ? '#94a3b8' : '#fff'};">${label}</button>`;
+
+    this.body.innerHTML = `
+      <div style="background:#fff;border-radius:10px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <b style="font-size:15px;">${esc(job.partName || '')}${job.stepName ? ' - ' + esc(job.stepName) : ''}</b>
+          <span style="background:${col.bg};color:${col.fg};font-size:11px;font-weight:700;border-radius:10px;padding:3px 10px;white-space:nowrap;">${esc(tag.toUpperCase())}</span>
+        </div>
+        <div style="font-size:12.5px;color:#475569;margin-top:6px;">Customer: <b>${esc(job.customer || '-')}</b> | Qty: <b>${esc(job.qty)} pcs</b></div>
+        <div style="font-size:12.5px;color:#475569;margin-top:2px;">Router Machine Station: <b>${esc(s.getMachineDisplayName(job.machine) || job.machine)}</b></div>
+        <div style="font-size:12.5px;color:#475569;margin-top:2px;">Est Operation Time: <b>${Number(job.estHours || 0).toFixed(2)} hours</b></div>
+        <div style="font-size:12.5px;color:#475569;margin-top:2px;">Start: <b>${fmtDT(a)}</b> | Est Finish: <b>${fmtDT(b)}</b>${due ? ` | Due: <b style="color:#b91c1c;">${fmtD(due)}</b>` : ''}</div>
+        ${blocked ? '<div style="font-size:12px;color:#b91c1c;font-weight:700;margin-top:8px;">⚠️ BLOCKED: รอขั้นตอนก่อนหน้าให้เสร็จก่อน</div>' : ''}
+        ${job.delayReason ? `<div style="font-size:12px;color:#b45309;margin-top:8px;">⚠️ Hold Reason: <b>${esc(job.delayReason)}</b></div>` : ''}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;">
+        ${btn('setup', 'mm-tq-setup', 'Start Setup')}
+        ${btn('run', 'mm-tq-run', 'Start Run')}
+        ${btn('pause', 'mm-tq-pause', 'Pause / Delay')}
+        ${btn('complete', 'mm-tq-complete', 'Complete Job')}
+      </div>
+      <button type="button" id="mm-tq-pdf" ${job.dwgNo ? '' : 'disabled'} style="width:100%;margin-top:14px;border:none;border-radius:10px;padding:14px;font-size:14px;font-weight:700;background:${job.dwgNo ? '#0f172a' : '#e2e8f0'};color:${job.dwgNo ? '#fff' : '#94a3b8'};">📄 ดูแบบ PDF${job.dwgNo ? ` (${esc(job.dwgNo)})` : ''}</button>
+    `;
+    const act = (status, reason) => {
+      s.updateJobStatus(job.id, status, reason);
+      if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+      this.showStepToast(`✓ ${status}`);
+      this.render(false);
+    };
+    const on = (id, fn) => { const el = this.body.querySelector(id); if (el) el.addEventListener('click', fn); };
+    on('#mm-tq-setup', () => { if (!disabled.setup) act('Setup'); });
+    on('#mm-tq-run', () => { if (!disabled.run) act('Running'); });
+    on('#mm-tq-pause', () => { if (!disabled.pause) this.openTerminalPauseSheet(job.id); });
+    on('#mm-tq-complete', () => { if (!disabled.complete) { act('Completed'); this.back(); } });
+    on('#mm-tq-pdf', () => { if (job.dwgNo && typeof window.openDwgPdfViewer === 'function') window.openDwgPdfViewer(job.dwgNo); });
+  }
+
+  openTerminalPauseSheet(jobId) {
+    this.closeStepSheet();
+    const box = document.createElement('div');
+    box.id = 'mm-step-sheet';
+    box.style.cssText = 'position:absolute;inset:0;z-index:6;background:rgba(15,23,42,0.55);display:flex;align-items:flex-end;';
+    const REASONS = [
+      ['Tool Breakage', 'CNC Tool Breakage'],
+      ['Material Shortage', 'Material Shortage / Delay'],
+      ['Machine Malfunction', 'Machine Malfunction'],
+      ['Awaiting QC Approval', 'Awaiting QC Approval']
+    ];
+    const optsHtml = REASONS.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+    box.innerHTML = `<div style="width:100%;background:#fff;padding:14px 12px 18px;border-radius:14px 14px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.3);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><b style="font-size:15px;">⏸️ ระบุเหตุผลการหยุด/ดีเลย์</b><button type="button" id="mm-tp-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
+      <select id="mm-tp-reason" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;">${optsHtml}</select>
+      <button type="button" id="mm-tp-confirm" style="width:100%;margin-top:14px;border:none;background:#dc2626;color:#fff;font-weight:700;font-size:14px;border-radius:8px;padding:12px;">Confirm Pause</button>
+    </div>`;
+    this.el.appendChild(box);
+    const close = () => this.closeStepSheet();
+    box.querySelector('#mm-tp-close').addEventListener('click', close);
+    box.addEventListener('click', (e) => { if (e.target === box) close(); });
+    box.querySelector('#mm-tp-confirm').addEventListener('click', () => {
+      const reason = box.querySelector('#mm-tp-reason').value;
+      const s = this.state;
+      s.updateJobStatus(jobId, 'Paused', reason);
+      if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+      close();
+      this.showStepToast('⏸️ บันทึกการหยุดงานแล้ว');
+      this.render(false);
+    });
   }
 
   // ---- PD search: type a PD number or scan its barcode ---------------------------------------
