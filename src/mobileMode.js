@@ -552,11 +552,16 @@ export class MobileModeController {
       const chain = [prev && `<span style="color:#15803d;">${icon(i - 1)}${esc(prev)}</span>`, `<b style="border:1.5px solid #16a34a;border-radius:4px;padding:0 4px;">${icon(i)}${esc(cur)}</b>`, next && `<span>${icon(i + 1)}${esc(next)}</span>`].filter(Boolean).join(' › ');
       const iss = s.getStepMaterialIssueSummary(job.woId, job.stepNum);
       const mat = iss ? `<div style="font-size:12px;margin-top:4px;">📦 <b style="color:${MAT_TONES[iss.tone] || '#0369a1'};">${esc(iss.label)}</b></div>` : '';
+      const fmtDT = (x) => `${pad2(x.getDate())}/${pad2(x.getMonth() + 1)} ${pad2(x.getHours())}:${pad2(x.getMinutes())}`;
+      const execTag = job.status || 'Scheduled';
+      const execCol = TERMINAL_STATUS_COLORS[execTag] || TERMINAL_STATUS_COLORS.Scheduled;
+      const execChip = `<span style="background:${execCol.bg};color:${execCol.fg};font-size:10.5px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;">${esc(execTag)}</span>`;
       return `<div class="mm-job" data-pd="${esc(job.woId)}" style="background:#fff;border-radius:10px;border-left:5px solid #0ea5e9;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
-          <b style="font-size:15px;">${pad2(a.getHours())}:${pad2(a.getMinutes())} - ${pad2(b.getHours())}:${pad2(b.getMinutes())}</b>
-          <span style="font-size:11.5px;color:#64748b;">${job.estHours.toFixed(2)} h</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <b style="font-size:14px;">${fmtDT(a)} - ${fmtDT(b)}</b>
+          ${execChip}
         </div>
+        <div style="font-size:11.5px;color:#64748b;margin-top:2px;">${job.estHours.toFixed(2)} h</div>
         <div style="margin-top:4px;"><span class="mm-pd" style="color:#2563eb;font-weight:700;text-decoration:underline;font-size:14px;">${s.isFastTrackPd(job.woId) ? '⚡ ' : ''}${esc(job.woId)}</span> <span style="font-size:12px;color:#64748b;">· ${esc(job.qty)} pcs · ${esc(job.project || '')}</span></div>
         <div style="font-size:13px;margin-top:2px;">${esc(job.partName || '')}</div>
         ${mat}
