@@ -802,9 +802,7 @@ export class MobileModeController {
   saveStepEdit(pdId, stepNum, newStatus, newMachine) {
     const s = this.state;
     s.saveStateToHistory();
-    if (!s.pdOpStatusMap) s.pdOpStatusMap = {};
-    if (!s.pdOpStatusMap[pdId]) s.pdOpStatusMap[pdId] = {};
-    s.pdOpStatusMap[pdId][String(stepNum)] = newStatus;
+    const shown = (s.pdOpStatusMap && s.pdOpStatusMap[pdId] && s.pdOpStatusMap[pdId][String(stepNum)]) || '';
 
     const job = (s.scheduledJobs || []).find(j => (j.woId || j.id) === pdId && j.stepNum === stepNum);
     if (job) {
@@ -815,6 +813,10 @@ export class MobileModeController {
       const step = wo && wo.steps && wo.steps.find(st => st.stepNum === stepNum);
       if (step) step.machine = newMachine;
     }
+    // Saving only a machine change must not pin the status by hand
+    const jobDone = Boolean(job && job.status === 'Completed');
+    const unchanged = String(shown).toLowerCase() === newStatus.toLowerCase() || (!shown && newStatus === (jobDone ? 'Completed' : 'Planned'));
+    if (!unchanged) s.setManualOpStatus(pdId, stepNum, newStatus);
     s.notify();
     // Mobile has no separate desktop-style "💾 Save" header button to commit a draft to Cloud later - this
     // Save button IS the final action, so push straight to Cloud now instead of leaving it as a local-only
