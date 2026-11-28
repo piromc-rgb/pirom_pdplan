@@ -197,14 +197,14 @@ export class KioskController {
       this.stationSelect.value = this.state.kioskMachine;
     }
 
-    // Filter jobs for selected kiosk machine
+    // Same Active Queue as Mobile Mode: this station's jobs that are not Completed yet, in start order
     const jobs = this.state.scheduledJobs
-      .filter(j => j.machine === this.state.kioskMachine)
+      .filter(j => j.machine === this.state.kioskMachine && j.status !== 'Completed')
       .sort((a, b) => a.startHour - b.startHour);
 
-    // Auto-select first job if nothing is selected and we have jobs
-    if (!this.selectedJobId && jobs.length > 0) {
-      this.selectedJobId = jobs[0].id;
+    // Select the first job of the queue when the selection is not in it (other station, or just completed)
+    if (!jobs.some(j => j.id === this.selectedJobId)) {
+      this.selectedJobId = jobs.length > 0 ? jobs[0].id : null;
     }
 
     // Render Kiosk Queue list
@@ -220,6 +220,7 @@ export class KioskController {
         let statusTag = 'Scheduled';
         if (job.status === 'Running') statusTag = 'Running';
         else if (job.status === 'Paused') statusTag = 'Paused';
+        else if (job.status === 'Setup') statusTag = 'Setup';
         if (isBlocked) statusTag = 'Blocked';
 
         item.className = `kiosk-queue-item ${isActive ? 'active' : ''} ${isBlocked ? 'blocked' : ''}`;
