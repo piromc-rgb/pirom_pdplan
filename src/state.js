@@ -4061,7 +4061,8 @@ class CentralState {
 
     // 1. Delegate to StorageSyncManager (in EDIT mode writes to OS Temp folder & local cache; commits to Cloud when commitCloud=true)
     if (this.storageSync) {
-      this.storageSync.pushToCloud(payload, commitCloud, false, commitCloud);
+      const saving = this.storageSync.pushToCloud(payload, commitCloud, false, commitCloud);
+      saving?.catch?.(err => this.storageSync.showToast(`⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ: ${err.message || err}`, 'error'));
       return;
     }
 

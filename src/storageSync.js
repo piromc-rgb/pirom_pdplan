@@ -1,4 +1,5 @@
 import { DWG_TOOLS_GAS } from './gasDwgTools.js';
+import { planSyncGuard } from './planSyncGuard.js';
 // ==============================================================================
 // CHAKEN Planing v1.0 - Storage Location & Cloud Sync Manager
 // ==============================================================================
@@ -58,6 +59,7 @@ export class StorageSyncManager {
     
     this.initUI();
     this.startMaterialToIssueWatcher();
+    this.startPlanWatcher();
   }
 
   initUI() {
@@ -612,7 +614,8 @@ export class StorageSyncManager {
   /**
    * ดึงข้อมูล Plan จาก Cloud (Google Drive / Endpoint) หรือ Local Cache
    */
-  async pullFromCloud(silent = false) {
+  // options.auto: background refresh (Cloud only, keeps the current view); options.canApply() can veto it
+  async pullFromCloud(silent = false, options = {}) {
     // ซิงค์ค่า URL จากช่องกรอกหากผู้ใช้วาง URL ไว้แต่ยังไม่ได้กดปุ่มบันทึก URL
     const inputEndpoint = document.getElementById('input-sync-endpoint');
     if (inputEndpoint && inputEndpoint.value.trim() && inputEndpoint.value.trim() !== this.getEndpointUrl()) {
@@ -645,6 +648,7 @@ export class StorageSyncManager {
           this.showToast('☁️ กำลังเชื่อมต่อและดึงข้อมูลจาก Cloud...', 'info');
         }
 
+        const stampRequest = options.stamp || this.fetchRemotePlanStamp();
         const fetchUrl = endpoint.includes('?') ? `${endpoint}&t=${Date.now()}` : `${endpoint}?t=${Date.now()}`;
         // Google Apps Script web apps occasionally answer 404/5xx (or drop the request) on a cold start:
         // retry a couple of times before reporting a failure
@@ -700,9 +704,20 @@ export class StorageSyncManager {
         );
 
         if (hasContent) {
+          if (options.canApply && !options.canApply()) {
+            this.syncStatus = 'success';
+            this.updateStatusBadge();
+            return false;
+          }
+          if (options.auto) {
+            delete payloadData.timelineOffset;
+            delete payloadData.activeScale;
+          }
           this.applyPayloadToState(payloadData);
+          this.setPlanBaseStamp(stampRequest);
           this.recordSyncSuccess(payloadData);
           this.updateModalValues();
+          if (options.auto) return true;
           const wcCount = Object.keys(this.state.workCenters || {}).length;
           const jobCount = (this.state.scheduledJobs || []).length;
           const completedCount = this.state.getCompletedPdIds().length;
@@ -726,6 +741,9 @@ export class StorageSyncManager {
         if (!silent) this.showToast(`⚠️ ดึงข้อมูล Cloud ไม่สำเร็จ: ${err.message}`, 'error');
       }
     }
+
+    // A background refresh never falls back to a local copy, which may be older than what is on screen
+    if (options.auto) return false;
 
     // 3. หากไม่มี Endpoint หรือดึงไม่ผ่านใน Localhost ให้ลองดึงจาก Server ไฟล์ Plan.json ในเครื่อง
     const isLocalDev = typeof window !== 'undefined' && (
@@ -896,7 +914,11 @@ export class StorageSyncManager {
 
       // 2. สร้าง Payload ล่าสุดและ Commit จาก Temp ขึ้น Cloud + Google Drive
       const payload = this.state.buildPlanPayload(false);
-      await this.executePush(payload, false);
+      if (await this.executePush(payload, false) === false) {
+        this.isSavingToCloud = false;
+        this.updateSaveButtonUI();
+        return;
+      }
 
       this.hasUnsavedChanges = false;
       this.isSavingToCloud = false;
@@ -948,7 +970,13 @@ export class StorageSyncManager {
     return this.executePush(payload, isClosing);
   }
 
-  async executePush(payload, isClosing = false) {
+  executePush(payload, isClosing = false) {
+    // A save while the page is closing cannot wait for a check or a question
+    if (isClosing) return this.sendPlan(payload, true);
+    return this.runGuardedPush(() => this.sendPlan(payload, false));
+  }
+
+  async sendPlan(payload, isClosing = false) {
     const endpoint = this.getEndpointUrl();
 
     // 1. ถ้าอยู่ Localhost หรือ Dev Server ให้ส่งไปที่ local API ด้วย (พร้อม commitCloud=1 เพื่อบันทึกลง Temp + Project + Google Drive Desktop)
@@ -2829,7 +2857,7 @@ export class StorageSyncManager {
       }
 
       try {
-        await this.pushToCloud(payload, true, false, true);
+        if (await this.pushToCloud(payload, true, false, true) === false) return;
         if (endpoint) {
           this.showToast(`☁️ Cloud Save: บันทึก Plan.json, machine_settings.json (${wcCount} เครื่อง) และ completed_pds.json (${completedCount} รายการ) ขึ้น Cloud สำเร็จ`, 'success');
         } else {
@@ -3487,3 +3515,5 @@ function doPost(e) {
 }`;
   }
 }
+
+Object.assign(StorageSyncManager.prototype, planSyncGuard);
