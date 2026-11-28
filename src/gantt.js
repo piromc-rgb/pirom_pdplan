@@ -1996,7 +1996,7 @@ export class GanttController {
 
       // Filter jobs/steps assigned to this machine and matching selected priorities
       const machineJobs = (jobsByMachine.get(machineName) || []).filter(j => {
-        return !j.erpCompleted && isJobPriorityVisible(j, this.state) && isJobProjectVisible(j, this.state) && isJobCustomerVisible(j, this.state) && isJobPdRangeVisible(j, this.state);
+        return !j.erpCompleted && j.status !== 'Completed' && isJobPriorityVisible(j, this.state) && isJobProjectVisible(j, this.state) && isJobCustomerVisible(j, this.state) && isJobPdRangeVisible(j, this.state);
       });
 
       // When zoomed out (day/week/month/quarter/year), adjacent same-priority jobs
