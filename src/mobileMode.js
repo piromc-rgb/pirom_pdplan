@@ -151,7 +151,8 @@ export class MobileModeController {
     const machines = this.getTerminalMachines();
     if (machines.length && !machines.includes(s.kioskMachine)) s.kioskMachine = machines[0];
     const options = machines.map(m => `<option value="${esc(m)}" ${m === s.kioskMachine ? 'selected' : ''}>${esc(s.getMachineDisplayName(m))}</option>`).join('');
-    const jobs = (s.scheduledJobs || []).filter(j => j.machine === s.kioskMachine).sort((a, b) => a.startHour - b.startHour);
+    // Completed jobs don't belong in an "Active Queue" - only what's still outstanding at this station
+    const jobs = (s.scheduledJobs || []).filter(j => j.machine === s.kioskMachine && j.status !== 'Completed').sort((a, b) => a.startHour - b.startHour);
     const cards = jobs.map(job => {
       const blocked = s.isStepBlocked(job.id);
       const tag = blocked ? 'Blocked' : (job.status || 'Scheduled');
@@ -159,18 +160,15 @@ export class MobileModeController {
       const a = s.workingHourToDate(job.startHour);
       const stepLabel = job.stepNum ? `[${job.stepNum}]` : '';
       const isHighlight = job.id === highlightId;
-      const pending = job.status !== 'Completed';
       const bg = isHighlight ? '#fee2e2' : '#fff';
       const border = isHighlight ? '#dc2626' : col.fg;
-      // Only not-yet-completed jobs can be dragged to resequence the queue
-      const dragHandle = pending ? '<div class="mm-tq-drag" style="flex:0 0 auto;padding:4px 6px;margin:-4px -4px -4px 4px;font-size:20px;line-height:1;color:#94a3b8;touch-action:none;cursor:grab;">⠿</div>' : '';
-      return `<div class="mm-tq-job" data-job="${esc(job.id)}" data-pending="${pending ? '1' : '0'}" style="background:${bg};border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${border};display:flex;align-items:flex-start;">
+      return `<div class="mm-tq-job" data-job="${esc(job.id)}" style="background:${bg};border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${border};display:flex;align-items:flex-start;">
         <div style="flex:1;min-width:0;">
           <b style="font-size:14px;">${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> <span style="font-size:12px;font-weight:700;color:${col.fg};">- ${esc(tag)}</span>
           <div style="font-size:12.5px;color:#475569;margin-top:2px;">${esc(job.stepName || '')}</div>
           <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Customer: ${esc(job.customer || '-')} · Est: ${Number(job.estHours || 0).toFixed(2)}h (Start: ${pad2(a.getDate())}/${pad2(a.getMonth() + 1)}/${a.getFullYear()} ${pad2(a.getHours())}:${pad2(a.getMinutes())})</div>
         </div>
-        ${dragHandle}
+        <div class="mm-tq-drag" style="flex:0 0 auto;padding:4px 6px;margin:-4px -4px -4px 4px;font-size:20px;line-height:1;color:#94a3b8;touch-action:none;cursor:grab;">⠿</div>
       </div>`;
     }).join('');
 
@@ -196,10 +194,11 @@ export class MobileModeController {
   }
 
   // Long-press-free drag (pointer events work for touch and mouse alike): grabbing a card's "⠿" handle and
-  // dragging it up/down reorders the not-yet-completed jobs in this station's Active Queue. On release, the
-  // new order is repacked into sequential startHour values and committed (mobile has no separate Save step).
+  // dragging it up/down reorders this station's Active Queue (Completed jobs are filtered out of the list
+  // already, so every card here is reorderable). On release, the new order is repacked into sequential
+  // startHour values and committed (mobile has no separate Save step).
   initQueueDrag(machine) {
-    const listJobs = () => Array.from(this.body.querySelectorAll('.mm-tq-job[data-pending="1"]'));
+    const listJobs = () => Array.from(this.body.querySelectorAll('.mm-tq-job'));
     let dragEl = null, placeholder = null, baseTop = 0, baseLeft = 0, startY = 0, originalOrder = [];
 
     const onPointerMove = (e) => {
