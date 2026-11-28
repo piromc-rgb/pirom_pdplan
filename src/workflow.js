@@ -1451,6 +1451,12 @@ export class WorkflowController {
     const mode = state.storageSync && typeof state.storageSync.getUserMode === 'function' ? state.storageSync.getUserMode() : 'plan';
     if (mode !== 'plan') return;
     if (this._autoImportingMissingPds) return; // a run is already in flight - avoid overlapping imports
+    // PDs already in the system are never re-imported, so a Dwg No that was blank back then is filled here
+    if (typeof state.fillBlankDwgNoFromOverview === 'function' && state.fillBlankDwgNoFromOverview().length > 0) {
+      state.saveWorkOrdersToFile();
+      state.savePlanToFile();
+      state.notify();
+    }
     if (typeof state.getMissingOverviewPdIds !== 'function') return;
     const missing = state.getMissingOverviewPdIds();
     if (missing.length === 0) return;

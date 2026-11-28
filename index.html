@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="https://mie-solutions.com/wp-content/themes/mie/favicon-32x32.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CHAKEN Planing V5.217 - Production Scheduling Command Center</title>
+    <title>CHAKEN Planing V5.218 - Production Scheduling Command Center</title>
     <!-- Import Google Fonts: Inter and Orbitron for industrial/high-tech UI -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1271,11 +1271,11 @@
                 </div>
                 <div class="form-group" style="display: flex; flex-direction: column; gap: 4px;">
                   <label style="font-size: 10px; font-weight: bold; color: var(--text-secondary); line-height: 16px;">SO Number / Project</label>
-                  <input type="text" id="edit-pd-project" placeholder="e.g. WM2600002" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none;">
+                  <input type="text" id="edit-pd-project" readonly placeholder="e.g. WM2600002" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none;">
                 </div>
                 <div class="form-group" style="display: flex; flex-direction: column; gap: 4px;">
                   <label style="font-size: 10px; font-weight: bold; color: var(--text-secondary); line-height: 16px;">Customer (ลูกค้า)</label>
-                  <input type="text" id="edit-pd-customer" placeholder="e.g. General" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none;">
+                  <input type="text" id="edit-pd-customer" readonly placeholder="e.g. General" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none;">
                 </div>
                 <div class="form-group" style="display: flex; flex-direction: column; gap: 4px;">
                   <div style="display: flex; justify-content: space-between; align-items: center; height: 16px;">
@@ -1284,18 +1284,18 @@
                       📄 PDF
                     </button>
                   </div>
-                  <input type="text" id="edit-pd-dwgno" placeholder="e.g. DWG-001" title="ดับเบิลคลิกเพื่อเปิดไฟล์แบบ PDF ใน Cloud / โฟลเดอร์ dwg" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none; cursor: pointer;">
+                  <input type="text" id="edit-pd-dwgno" readonly placeholder="e.g. DWG-001" title="ดับเบิลคลิกเพื่อเปิดไฟล์แบบ PDF ใน Cloud / โฟลเดอร์ dwg" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none; cursor: pointer;">
                 </div>
               </div>
 
               <div style="display: grid; grid-template-columns: 1fr 120px 140px; gap: 10px;">
                 <div class="form-group" style="display: flex; flex-direction: column; gap: 4px;">
                   <label style="font-size: 10px; font-weight: bold; color: var(--text-secondary);">Part Name (ชื่อชิ้นงาน)</label>
-                  <input type="text" id="edit-pd-partname" placeholder="e.g. SR-53 ลิ่มมอเตอร์แกน Y" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none;">
+                  <input type="text" id="edit-pd-partname" readonly placeholder="e.g. SR-53 ลิ่มมอเตอร์แกน Y" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none;">
                 </div>
                 <div class="form-group" style="display: flex; flex-direction: column; gap: 4px;">
                   <label style="font-size: 10px; font-weight: bold; color: var(--text-secondary);">Quantity (จำนวนชิ้น)</label>
-                  <input type="number" id="edit-pd-qty" min="1" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none; font-weight: bold;">
+                  <input type="number" id="edit-pd-qty" readonly min="1" style="background: var(--bg-darkest); color: var(--text-primary); border: 1px solid var(--border-glass); padding: 6px 8px; border-radius: 6px; font-size: 11px; outline: none; font-weight: bold;">
                 </div>
                 <div class="form-group" style="display: flex; flex-direction: column; gap: 4px;">
                   <label style="font-size: 10px; font-weight: bold; color: var(--text-secondary);">Priority (ความเร่งด่วน)</label>
