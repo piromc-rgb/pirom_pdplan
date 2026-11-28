@@ -1992,13 +1992,36 @@ class CentralState {
       const job = this.scheduledJobs[idx];
       job.status = newStatus;
       job.delayReason = delayReason;
-      
+
       if (job.isNest && this.nests[job.id]) {
         this.nests[job.id].status = newStatus;
       }
 
       this.notify();
     }
+  }
+
+  // Manual drag-reorder (Work Center Terminal, mobile): resequence the given machine's not-yet-completed
+  // jobs into orderedJobIds, repacking their startHour back-to-back from the earliest one's original start
+  // so the new order becomes the execution sequence. No-op (returns false) if the order didn't change.
+  reorderMachineQueue(machine, orderedJobIds) {
+    const jobsById = new Map(
+      (this.scheduledJobs || []).filter(j => j.machine === machine && j.status !== 'Completed').map(j => [j.id, j])
+    );
+    const ordered = (orderedJobIds || []).map(id => jobsById.get(id)).filter(Boolean);
+    if (ordered.length < 2) return false;
+    const unchanged = ordered.every((j, i, arr) => i === 0 || arr[i - 1].startHour <= j.startHour);
+    if (unchanged) return false;
+
+    this.saveStateToHistory();
+    let cursor = Math.min(...ordered.map(j => j.startHour));
+    ordered.forEach(j => {
+      j.startHour = cursor;
+      cursor += j.estHours || 0;
+    });
+    this.notify();
+    this.dispatchHistoryEvent();
+    return true;
   }
 
   // Calculate machine utility load (mock OEE based on scheduled hours and machine work hours/day)
