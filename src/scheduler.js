@@ -157,6 +157,23 @@ export function computeHybridFlow(allJobs, childrenOf, minHours = HYBRID_MIN_DAY
 }
 
 export class Scheduler {
+  // Work already started on the shop floor (Running / Paused / Setup) is what its Work Center does first.
+  // Moves those jobs to `fromHour` on their own machine (one after another when there are more than the
+  // machine's capacity, keeping their current order) so a recalculation plans everything else after them.
+  static pinActiveJobs(jobs, fromHour, workCenters = {}) {
+    const isActive = (j) => ['Running', 'Paused', 'Setup'].includes(j.status);
+    const active = jobs.filter(isActive).sort((a, b) => a.startHour - b.startHour);
+    const lanesByMachine = {};
+    active.forEach(j => {
+      const capacity = Math.max(1, parseInt(workCenters[j.machine]?.capacity, 10) || 1);
+      const lanes = lanesByMachine[j.machine] || (lanesByMachine[j.machine] = new Array(capacity).fill(fromHour));
+      const lane = lanes.indexOf(Math.min(...lanes));
+      j.startHour = parseFloat(lanes[lane].toFixed(4));
+      lanes[lane] = j.startHour + j.estHours;
+    });
+    return { active, others: jobs.filter(j => !isActive(j)) };
+  }
+
   // Apply Backwards Infinite Scheduling model
   // Arranges all jobs backwards from a simulated due hour (dependent on scale)
   // For jobs belonging to the same WO, steps are sequenced backwards (Step 20 starts when Step 30 starts, etc.)
@@ -1029,8 +1046,10 @@ export class Scheduler {
     // get a brand-new startHour (and look "reloaded into the plan") every time the
     // scale changes.
     const completedJobs = jobs.filter(j => j.status === 'Completed');
-    const pendingJobs = jobs.filter(j => j.status !== 'Completed');
-    return this.applyActiveJobShopScheduling(pendingJobs, scale, nowWorkingHour, completedJobs, workCenters, allowOffload, groupSameItem, options);
+    // Same start point as the dispatch pass below
+    const startOffset = Math.max((scale === 'hr' ? 8.0 : 0.0), nowWorkingHour);
+    const { active, others: pendingJobs } = this.pinActiveJobs(jobs.filter(j => j.status !== 'Completed'), startOffset, workCenters);
+    return this.applyActiveJobShopScheduling(pendingJobs, scale, nowWorkingHour, [...completedJobs, ...active], workCenters, allowOffload, groupSameItem, options);
   }
 
   // AMW strategy (TOC / Drum-Buffer-Rope), two passes:
@@ -1462,9 +1481,12 @@ export class Scheduler {
 
     const isJobFixed = (j) => j.status === 'Completed' || Boolean(lockedProjects && lockedProjects[j.project || 'General']);
     
-    // Fixed anchors that cannot be moved
-    const fixedJobs = scheduledJobs.filter(isJobFixed).map(j => ({ ...j }));
-    const activeBoardJobs = scheduledJobs.filter(j => !isJobFixed(j));
+    // Fixed anchors that cannot be moved, then the started jobs at the head of their Work Center
+    const lockedAndDone = scheduledJobs.filter(isJobFixed).map(j => ({ ...j }));
+    const started = this.pinActiveJobs(scheduledJobs.filter(j => !isJobFixed(j)).map(j => ({ ...j })), Math.max((scale === 'hr' ? 8.0 : 0.0), nowWorkingHour), workCenters).active;
+    const fixedJobs = [...lockedAndDone, ...started];
+    const startedIds = new Set(started.map(j => j.id));
+    const activeBoardJobs = scheduledJobs.filter(j => !isJobFixed(j) && !startedIds.has(j.id));
 
     // Reconstruct Work Order structures from active unlocked board jobs
     const boardWoMap = new Map();
@@ -1584,6 +1606,15 @@ export class Scheduler {
       const steps = [...wo.steps].sort((a, b) => a.stepNum - b.stepNum);
 
       steps.forEach(step => {
+        // A started step is already placed: it is not planned twice, and later steps follow it
+        const running = started.find(j => j.id === step.id);
+        const earlier = started.filter(j => j.woId === wo.id && j.stepNum < step.stepNum);
+        if (earlier.length > 0) currentStepStart = Math.max(currentStepStart, ...earlier.map(j => j.startHour + j.estHours));
+        if (running) {
+          currentStepStart = running.startHour + running.estHours;
+          lastMachine = running.machine;
+          return;
+        }
         const origM = step.machine;
         const altStr = allowOffload ? (workCenters[origM]?.altMachines || '') : '';
         const candidates = [origM];
