@@ -493,14 +493,14 @@ export class MobileModeController {
       const wc = s.workCenters[m] || {};
       const hpd = wc.workHoursPerDay !== undefined ? wc.workHoursPerDay : 8;
       const util = s.getMachineOEE(m).util || 0;
-      // Same as the Gantt row labels: green below 75%, red from 75% up
-      const color = util >= 75 ? '#dc2626' : '#16a34a';
+      // Same as the Gantt row labels: yellow 0-50%, green 50-75%, red from 75% up
+      const color = 'linear-gradient(to right, #facc15 0 50%, #16a34a 50% 75%, #dc2626 75% 100%)';
       return `<div class="mm-wc" data-m="${esc(m)}" style="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
           <span style="font-size:15px;font-weight:700;">${esc(s.getMachineDisplayName(m))}</span>
           <span style="font-size:12px;font-weight:700;color:#3b82f6;white-space:nowrap;">${Number(hpd.toFixed(1))} h/d</span>
         </div>
-        <div style="height:6px;border-radius:3px;background:#e2e8f0;margin-top:8px;overflow:hidden;"><div style="width:${Math.min(100, util)}%;height:100%;background:${color};"></div></div>
+        <div style="height:6px;border-radius:3px;background:#e2e8f0;margin-top:8px;overflow:hidden;"><div style="width:100%;height:100%;background:${color};clip-path:inset(0 ${100 - Math.min(100, util)}% 0 0);"></div></div>
       </div>`;
     }).join('');
     this.body.innerHTML = rows || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มี Work Center</div>';

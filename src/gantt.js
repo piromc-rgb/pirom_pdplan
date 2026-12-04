@@ -1743,8 +1743,8 @@ export class GanttController {
 
       order.forEach(machineName => {
         const oeeData = this.state.getMachineOEE(machineName);
-        // Load bar: green below 75%, red from 75% up
-        const barColor = oeeData.util >= 75 ? 'var(--accent-red)' : 'var(--accent-green)';
+        // Load bar zones along the track: yellow 0-50%, green 50-75%, red from 75% up
+        const barColor = 'linear-gradient(to right, #facc15 0 50%, var(--accent-green) 50% 75%, var(--accent-red) 75% 100%)';
         const wcObj = this.state.workCenters[machineName];
         const workHours = (wcObj && wcObj.workHoursPerDay !== undefined) ? wcObj.workHoursPerDay : 8;
 
@@ -1758,7 +1758,7 @@ export class GanttController {
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 3px;">
               <div class="gantt-row-load-bg" style="flex: 1; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden;" title="Work Center Load: ${oeeData.util}%">
-                <div class="gantt-row-load-fill" style="height: 100%; width: ${Math.min(100, oeeData.util)}%; background: ${barColor}; border-radius: 2px;"></div>
+                <div class="gantt-row-load-fill" style="height: 100%; width: 100%; background: ${barColor}; clip-path: inset(0 ${100 - Math.min(100, oeeData.util)}% 0 0 round 2px);"></div>
               </div>
               <span style="font-size: 8.5px; font-weight: bold; color: var(--accent-cyan); letter-spacing: 0.2px; flex-shrink: 0; margin-left: 6px;" title="ชั่วโมงการทำงาน: ${workHours} ชม./วัน">${workHours} h/d</span>
             </div>
