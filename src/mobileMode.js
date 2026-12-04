@@ -489,13 +489,12 @@ export class MobileModeController {
     const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
     this.title.textContent = versionStr ? `Work Center V${versionStr}` : 'Work Center';
     const machines = this.getMachines();
-    // Same as the Gantt row labels: the three most loaded Work Centers are red
-    const top3 = new Set(machines.map(m => ({ m, u: s.getMachineOEE(m).util || 0 })).filter(x => x.u > 0).sort((a, b) => b.u - a.u).slice(0, 3).map(x => x.m));
     const rows = machines.map(m => {
       const wc = s.workCenters[m] || {};
       const hpd = wc.workHoursPerDay !== undefined ? wc.workHoursPerDay : 8;
       const util = s.getMachineOEE(m).util || 0;
-      const color = top3.has(m) ? '#dc2626' : '#3b82f6';
+      // Same as the Gantt row labels: green below 75%, red from 75% up
+      const color = util >= 75 ? '#dc2626' : '#16a34a';
       return `<div class="mm-wc" data-m="${esc(m)}" style="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
           <span style="font-size:15px;font-weight:700;">${esc(s.getMachineDisplayName(m))}</span>

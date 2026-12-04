@@ -1741,23 +1741,10 @@ export class GanttController {
       // Manually deselected Work Centers (Resources tab checkboxes) are always hidden
       order = order.filter(m => this.state.activeWorkCenters[m] !== false);
 
-      // Calculate top 3 workload threshold among active/rendered ones
-      const machineLoads = order.map(m => {
-        const oeeData = this.state.getMachineOEE(m);
-        return { machine: m, util: oeeData.util };
-      });
-      machineLoads.sort((a, b) => b.util - a.util);
-      let top3Threshold = -1;
-      if (machineLoads.length >= 3) {
-        top3Threshold = machineLoads[2].util;
-      } else if (machineLoads.length > 0) {
-        top3Threshold = machineLoads[machineLoads.length - 1].util;
-      }
-
       order.forEach(machineName => {
         const oeeData = this.state.getMachineOEE(machineName);
-        const isTop3 = oeeData.util >= top3Threshold && oeeData.util > 0;
-        const barColor = isTop3 ? 'var(--accent-red)' : 'var(--accent-teal)';
+        // Load bar: green below 75%, red from 75% up
+        const barColor = oeeData.util >= 75 ? 'var(--accent-red)' : 'var(--accent-green)';
         const wcObj = this.state.workCenters[machineName];
         const workHours = (wcObj && wcObj.workHoursPerDay !== undefined) ? wcObj.workHoursPerDay : 8;
 
