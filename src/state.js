@@ -2038,7 +2038,8 @@ class CentralState {
 
     // Only count jobs currently visible on the board (respecting the Priority/Project
     // filters) - a job hidden by those filters shouldn't count toward this machine's load.
-    const jobs = this.scheduledJobs.filter(j => j.machine === machine && isJobPriorityVisible(j, this) && isJobProjectVisible(j, this) && isJobPdRangeVisible(j, this));
+    // Completed jobs stay on the board but are finished work, so they add no load either.
+    const jobs = this.scheduledJobs.filter(j => j.machine === machine && j.status !== 'Completed' && isJobPriorityVisible(j, this) && isJobProjectVisible(j, this) && isJobPdRangeVisible(j, this));
     const wc = this.workCenters[machine] || {};
     const capacityCount = (wc.capacity !== undefined && wc.capacity > 0) ? parseInt(wc.capacity) : 1;
     let totalHours = jobs.reduce((sum, j) => sum + j.estHours * capacityCount, 0);
