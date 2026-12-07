@@ -3300,7 +3300,7 @@ export class GanttController {
   }
 
   // Double-click on any Production Order / Assembly Set row label opens this -
-  // search by PD number, part name, or drawing number and jump straight to it.
+  // search by PD number and jump straight to it.
   // mode 'dwg' matches Item / Drawing No. only. Reopening with preserveQuery keeps the last mode.
   showPdSearchModal(preserveQuery = false, mode = null) {
     const modal = document.getElementById('pd-search-modal');
@@ -3360,19 +3360,15 @@ export class GanttController {
         const d = dwgOf.get(id) || {};
         add(id, { partName: d.partName, dwgNo: d.dwgNo, where: closedIds.has(id) ? 'closed' : 'overview' });
       });
-      // Each space-separated term just needs to appear somewhere (PD number, Part Name or
-      // Drawing No.), in any order - so "เพลา แกน" still finds "เพลาขับแกน X" even though
-      // that isn't one contiguous substring.
+      // Each space-separated term must appear in the PD number ('pd' mode) or in one Item /
+      // Drawing No. ('dwg' mode), in any order.
       const terms = q.split(/\s+/).filter(Boolean);
       const results = Array.from(found.values()).filter(r => {
         const d = dwgOf.get(r.woId) || {};
         const partName = r.partName || d.partName || '';
         const dwgNo = r.dwgNo || d.dwgNo || '';
         r.partName = partName; r.dwgNo = dwgNo;
-        if (!byDwg) {
-          const haystack = `${r.woId} ${partName} ${dwgNo}`.toLowerCase();
-          return terms.every(t => haystack.includes(t));
-        }
+        if (!byDwg) return terms.every(t => r.woId.toLowerCase().includes(t));
         const codes = [dwgNo, ...(codesOf.get(r.woId) || [])].filter(Boolean);
         const hit = codes.find(code => terms.every(t => code.toLowerCase().includes(t)));
         if (hit) r.dwgNo = hit;
@@ -3469,7 +3465,7 @@ export class GanttController {
     const isDwg = this._pdSearchMode === 'dwg';
     const title = document.getElementById('pd-search-title');
     if (title) title.textContent = isDwg ? '🔍 ค้นหาด้วย Item / DWG No.' : '🔍 ค้นหา Production Order';
-    input.placeholder = isDwg ? 'พิมพ์ Item หรือ Drawing Number...' : 'ค้นหาด้วย PD Number / Part Name / Drawing Number...';
+    input.placeholder = isDwg ? 'พิมพ์ Item หรือ Drawing Number...' : 'ค้นหาด้วย PD Number...';
 
     if (!preserveQuery) input.value = '';
     // The input listener keeps the first renderResults closure, which reads the mode live
