@@ -503,6 +503,14 @@
                     <circle cx="11" cy="11" r="7"></circle>
                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                   </svg>
+                  <span>PD</span>
+                </button>
+                <button id="btn-dwg-search" class="btn-action-small hidden" title="ค้นหาด้วย Item / DWG No.">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <span>Item / DWG</span>
                 </button>
               </div>
             </div>
@@ -1650,7 +1658,7 @@
       <div id="pd-search-modal" class="modal-overlay hidden">
         <div class="modal-content card-glass" style="max-width: 620px; width: 92%; padding: 20px; border-radius: 12px; background: var(--bg-card); border: 1px solid var(--border-glass); box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
           <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border-glass); padding-bottom: 10px;">
-            <h3 style="font-family: var(--font-display); font-size: 15px; color: var(--accent-teal); text-transform: uppercase; margin: 0;">🔍 ค้นหา Production Order</h3>
+            <h3 id="pd-search-title" style="font-family: var(--font-display); font-size: 15px; color: var(--accent-teal); text-transform: uppercase; margin: 0;">🔍 ค้นหา Production Order</h3>
             <span class="modal-close" id="btn-close-pd-search" style="cursor: pointer; font-size: 20px; color: var(--text-secondary);">&times;</span>
           </div>
           <input type="text" id="pd-search-input" placeholder="ค้นหาด้วย PD Number / Part Name / Drawing Number..." autocomplete="off" style="width: 100%; box-sizing: border-box; padding: 8px 12px; font-size: 12px; border: 1px solid var(--border-glass); border-radius: 6px; background: rgba(255,255,255,0.05); color: var(--text-primary); outline: none; margin-bottom: 12px;">
