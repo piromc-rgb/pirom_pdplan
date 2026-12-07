@@ -243,6 +243,10 @@ class CentralState {
     // The Work Center order the user arranged last (drag on the board / Setup) wins over older copies
     this.wcOrderUpdatedAt = 0;
 
+    // Option "แสดง PD ที่ Closed": Closed Production Orders are hidden from the Board by default
+    this.showClosedPds = false;
+    try { this.showClosedPds = typeof localStorage !== 'undefined' && localStorage.getItem('chaken_show_closed_pd') === '1'; } catch (e) {}
+
     // Option "แสดงปุ่ม Force close": the Force close buttons of the Project / Priority filter lists are hidden by default
     this.showForceCloseButtons = false;
     try { this.showForceCloseButtons = typeof localStorage !== 'undefined' && localStorage.getItem('chaken_show_force_close') === '1'; } catch (e) {}
@@ -541,6 +545,7 @@ class CentralState {
     this._ftCache = null;
     this._oeeCache = null;
     this._childBlockCache = null;
+    this._closedPdCache = null;
     // One failing subscriber (e.g. a render error) must not stop the others, nor skip the debounced save below
     this.subscribers.forEach(callback => {
       try { callback(this); } catch (err) { console.error('[state.notify] subscriber failed:', err); }
@@ -2470,6 +2475,19 @@ class CentralState {
     if (!pdId) return false;
     if (this.isPdCancelled(pdId)) return true;
     return String(this.getPdOrderStatus(pdId) || '').trim().toLowerCase() === 'closed';
+  }
+
+  // True when the "show Closed PD" option is off and this PD is Closed. Cached until the next notify()
+  // because the Board asks once per task bar.
+  isPdHiddenAsClosed(pdId) {
+    if (this.showClosedPds || !pdId) return false;
+    if (!this._closedPdCache) this._closedPdCache = new Map();
+    let closed = this._closedPdCache.get(pdId);
+    if (closed === undefined) {
+      closed = String(this.getPdOrderStatus(pdId) || '').trim().toLowerCase() === 'closed';
+      this._closedPdCache.set(pdId, closed);
+    }
+    return closed;
   }
 
   isPdCancelled(pdId) {
