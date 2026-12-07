@@ -462,6 +462,7 @@ export class GanttController {
     });
 
     document.getElementById('btn-pd-search')?.addEventListener('click', () => this.showPdSearchModal());
+    document.getElementById('btn-dwg-search')?.addEventListener('click', () => this.showPdSearchModal(false, 'dwg'));
 
     // Double click the "PRODUCTION ORDER" column header to search for a PD
     document.getElementById('row-label-header')?.addEventListener('dblclick', (e) => {
@@ -3300,19 +3301,23 @@ export class GanttController {
 
   // Double-click on any Production Order / Assembly Set row label opens this -
   // search by PD number, part name, or drawing number and jump straight to it.
-  showPdSearchModal(preserveQuery = false) {
+  // mode 'dwg' matches Item / Drawing No. only. Reopening with preserveQuery keeps the last mode.
+  showPdSearchModal(preserveQuery = false, mode = null) {
     const modal = document.getElementById('pd-search-modal');
     const input = document.getElementById('pd-search-input');
     const resultsEl = document.getElementById('pd-search-results');
     const emptyMsg = document.getElementById('pd-search-empty-msg');
     if (!modal || !input || !resultsEl) return;
+    if (mode) this._pdSearchMode = mode;
+    else if (!preserveQuery) this._pdSearchMode = 'pd';
 
     const renderResults = (query) => {
+      const byDwg = this._pdSearchMode === 'dwg';
       const q = query.trim().toLowerCase();
       resultsEl.innerHTML = '';
 
       if (!q) {
-        emptyMsg.textContent = 'พิมพ์เพื่อค้นหา Production Order';
+        emptyMsg.textContent = byDwg ? 'พิมพ์ Item / DWG No. เพื่อค้นหา' : 'พิมพ์เพื่อค้นหา Production Order';
         emptyMsg.classList.remove('hidden');
         return;
       }
@@ -3320,8 +3325,16 @@ export class GanttController {
       // Search the Board, the Backlog and the closed / completed PD list
       const state = this.state;
       const dwgOf = new Map();
+      // One drawing can have several PDs (candidates), so collect every Item code of each PD
+      const codesOf = new Map();
       Object.entries(state.dwgToPdMap || {}).forEach(([dwg, info]) => {
-        if (info && info.pdId && !dwgOf.has(info.pdId)) dwgOf.set(info.pdId, { dwgNo: dwg, partName: info.description || '' });
+        if (!info) return;
+        [info, ...(info.candidates || [])].forEach(c => {
+          if (!c || !c.pdId) return;
+          if (!dwgOf.has(c.pdId)) dwgOf.set(c.pdId, { dwgNo: dwg, partName: c.description || info.description || '' });
+          if (!codesOf.has(c.pdId)) codesOf.set(c.pdId, new Set());
+          codesOf.get(c.pdId).add(dwg);
+        });
       });
       const found = new Map();
       const add = (woId, patch) => {
@@ -3340,10 +3353,12 @@ export class GanttController {
         add(wo.id, { partName: wo.partName, dwgNo: wo.dwgNo, customer: wo.customer, where: 'backlog' });
       });
       const closedIds = new Set([...(typeof state.getCompletedPdIds === 'function' ? state.getCompletedPdIds() : []), ...Object.keys(state.completedOpHistory || {})]);
-      closedIds.forEach(id => {
+      // Item search also covers PDs that are only known from the Status Overview drawing map
+      const extraIds = byDwg ? [...codesOf.keys()].filter(id => !closedIds.has(id)) : [];
+      [...closedIds, ...extraIds].forEach(id => {
         if (found.has(id)) return;
         const d = dwgOf.get(id) || {};
-        add(id, { partName: d.partName, dwgNo: d.dwgNo, where: 'closed' });
+        add(id, { partName: d.partName, dwgNo: d.dwgNo, where: closedIds.has(id) ? 'closed' : 'overview' });
       });
       // Each space-separated term just needs to appear somewhere (PD number, Part Name or
       // Drawing No.), in any order - so "เพลา แกน" still finds "เพลาขับแกน X" even though
@@ -3354,8 +3369,14 @@ export class GanttController {
         const partName = r.partName || d.partName || '';
         const dwgNo = r.dwgNo || d.dwgNo || '';
         r.partName = partName; r.dwgNo = dwgNo;
-        const haystack = `${r.woId} ${partName} ${dwgNo}`.toLowerCase();
-        return terms.every(t => haystack.includes(t));
+        if (!byDwg) {
+          const haystack = `${r.woId} ${partName} ${dwgNo}`.toLowerCase();
+          return terms.every(t => haystack.includes(t));
+        }
+        const codes = [dwgNo, ...(codesOf.get(r.woId) || [])].filter(Boolean);
+        const hit = codes.find(code => terms.every(t => code.toLowerCase().includes(t)));
+        if (hit) r.dwgNo = hit;
+        return !!hit;
       }).sort((a, b) => a.woId.localeCompare(b.woId));
 
       if (results.length === 0) {
@@ -3365,7 +3386,7 @@ export class GanttController {
       }
 
       emptyMsg.classList.add('hidden');
-      const whereLabel = { board: '📊 บน Board', backlog: '📋 Backlog', closed: '✅ รายการ PD ที่ปิดแล้ว' };
+      const whereLabel = { board: '📊 บน Board', backlog: '📋 Backlog', closed: '✅ รายการ PD ที่ปิดแล้ว', overview: '📄 Status Overview' };
       // The step currently Active (or, failing that, Ready to Start), per the same source the PD
       // detail's operation chips use (pdOpStatusMap first, then the job/step's own status) - name +
       // the Work Center running/next up. The Production Order's own "Active" status (getPdOrderStatus,
@@ -3445,7 +3466,13 @@ export class GanttController {
       document.getElementById('btn-close-pd-search')?.addEventListener('click', () => modal.classList.add('hidden'));
     }
 
+    const isDwg = this._pdSearchMode === 'dwg';
+    const title = document.getElementById('pd-search-title');
+    if (title) title.textContent = isDwg ? '🔍 ค้นหาด้วย Item / DWG No.' : '🔍 ค้นหา Production Order';
+    input.placeholder = isDwg ? 'พิมพ์ Item หรือ Drawing Number...' : 'ค้นหาด้วย PD Number / Part Name / Drawing Number...';
+
     if (!preserveQuery) input.value = '';
+    // The input listener keeps the first renderResults closure, which reads the mode live
     renderResults(input.value);
     modal.classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
