@@ -2021,6 +2021,8 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       const proj = wo.project || 'General';
       pdSets[proj].add(wo.id);
     });
+    // Closed PDs are left out of the count while the Option hides them
+    Object.values(pdSets).forEach(set => set.forEach(id => { if (this.state.isPdHiddenAsClosed(id)) set.delete(id); }));
     const counts = {};
     sortedProjects.forEach(proj => counts[proj] = pdSets[proj].size);
 
