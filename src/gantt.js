@@ -110,6 +110,8 @@ export function getJobPriority(job, state) {
 }
 
 export function isJobPriorityVisible(job, state) {
+  // Every Board / list filter chain starts here, so the Closed PD option is applied here too
+  if (state?.isPdHiddenAsClosed?.(job.woId || job.id)) return false;
   if (!state || !state.activePriorities) return true;
   const p = getJobPriority(job, state);
   if (state.activePriorities[p] === false) return false;
@@ -3439,7 +3441,7 @@ export class GanttController {
           if (ev.target.closest('.pd-search-id')) {
             this.pdModalReturnCallback = () => this.showPdSearchModal(true);
             this.showPDPlanModal(r.woId);
-          } else if (r.where === 'board' && r.jobs.length > 0) {
+          } else if (r.where === 'board' && r.jobs.length > 0 && !state.isPdHiddenAsClosed?.(r.woId)) {
             this.fitTasks(r.jobs);
           } else {
             this.pdModalReturnCallback = () => this.showPdSearchModal(true);

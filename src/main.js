@@ -131,7 +131,7 @@ class App {
   initHeaderDateTime() {
     const headerDateTime = document.getElementById('header-datetime-text');
     if (headerDateTime) {
-      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.232';
+      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.233';
       const updateDateTime = () => {
         const now = new Date();
         const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
@@ -2294,6 +2294,16 @@ class App {
     // Groups identical items (same DWG No. / Part Name) together across different PDs
     // to run consecutively / concurrently on machines to reduce setup changeovers.
     // Show / hide the Force close buttons of the Project and Priority filter lists (hidden by default; remembered here)
+    const toggleShowClosedPd = document.getElementById('toggle-show-closed-pd');
+    if (toggleShowClosedPd) {
+      toggleShowClosedPd.checked = state.showClosedPds === true;
+      toggleShowClosedPd.addEventListener('change', () => {
+        state.showClosedPds = toggleShowClosedPd.checked;
+        try { localStorage.setItem('chaken_show_closed_pd', toggleShowClosedPd.checked ? '1' : '0'); } catch (e) { /* ignore */ }
+        state.notify();
+      });
+    }
+
     const toggleShowForceClose = document.getElementById('toggle-show-force-close');
     if (toggleShowForceClose) {
       toggleShowForceClose.checked = state.showForceCloseButtons === true;
@@ -2460,6 +2470,7 @@ class App {
       if (toggleGroupSameItem) toggleGroupSameItem.checked = state.groupSameItem !== false;
       if (toggleGroupMat) toggleGroupMat.checked = state.groupMat === true;
       if (toggleShowForceClose) toggleShowForceClose.checked = state.showForceCloseButtons === true;
+      if (toggleShowClosedPd) toggleShowClosedPd.checked = state.showClosedPds === true;
       if (toggleMatReadyOnly) toggleMatReadyOnly.checked = state.onlyScheduleMatReadyOp1 === true;
       if (toggleChildPdClosed) toggleChildPdClosed.checked = state.requireChildPdsClosed === true;
     };
