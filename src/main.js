@@ -131,7 +131,7 @@ class App {
   initHeaderDateTime() {
     const headerDateTime = document.getElementById('header-datetime-text');
     if (headerDateTime) {
-      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.234';
+      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.235';
       const updateDateTime = () => {
         const now = new Date();
         const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
@@ -3411,7 +3411,7 @@ class App {
     const mainLayout = document.querySelector('.main-layout');
 
     if (isAssembly) {
-      if (backlogHeaderTitle) backlogHeaderTitle.textContent = '🌿 โครงสร้างชุดประกอบ (TREE)';
+      if (backlogHeaderTitle) backlogHeaderTitle.textContent = 'โครงสร้างชุดประกอบ (TREE)';
       if (btnAddPd) btnAddPd.style.display = 'none';
       if (btnImportExcel) btnImportExcel.style.display = 'none';
       if (btnViewCompletedPd) btnViewCompletedPd.style.display = 'none';
