@@ -2,6 +2,7 @@
 // Implements full GoDiagram-style Visual Parts Tree Hierarchy (BOM Tree)
 
 import { isJobPriorityVisible, isJobProjectVisible, isJobCustomerVisible } from './gantt.js';
+import { showStatusPdList } from './assemblyStatusList.js';
 
 // Parses a search box entry like "PD2607785-PD2607795" into a numeric ID range, so
 // searching finds every PD whose number falls between two IDs instead of only
@@ -61,6 +62,17 @@ export class AssemblyTreeController {
     this.headerPartNo = document.getElementById('tree-header-partno');
     this.headerDesc = document.getElementById('tree-header-desc');
     this.legendContainer = document.getElementById('assembly-tree-legend-container');
+    this.legendContainer?.addEventListener('dblclick', (e) => {
+      const status = e.target.closest('.assembly-legend-row')?.querySelector('.assembly-legend-pct')?.dataset.status;
+      if (!status || !this.selectedWoId) return;
+      window.getSelection?.()?.removeAllRanges();
+      showStatusPdList({
+        state: this.state,
+        nodes: this._legendNodes || [],
+        status,
+        setTitle: [this.headerPartNo?.textContent, this.headerDesc?.textContent].filter(Boolean).join(' · ')
+      });
+    });
 
     this.selectedWoId = null;
     this.focusedWoId = null;
@@ -2206,7 +2218,6 @@ export class AssemblyTreeController {
       if (this.nodesContainer) {
         this.nodesContainer.innerHTML = `
           <div style="padding: 80px 20px; text-align: center; color: #64748b; font-size: 13px;">
-            <div style="font-size: 40px; margin-bottom: 14px;">🌿</div>
             <div style="font-weight: 700; font-size: 16px; color: #1e293b; margin-bottom: 8px;">ผังโครงสร้างชุดประกอบ (Assembly Tree)</div>
             <div style="color: #64748b; max-width: 440px; margin: 0 auto; line-height: 1.6;">
               ${{ none: 'ยังไม่ได้เลือก Priority ที่แผงตัวกรองด้านขวา กรุณาติ๊กเลือก 1 Priority เพื่อแสดงผังตาม PD Range หรือสลับเป็น "กรอก PD เอง"', multi: 'เลือก Priority ได้เพียง 1 ชุดสำหรับผัง Assembly กรุณาเหลือติ๊กไว้ 1 Priority ที่แผงตัวกรองด้านขวา', norange: 'Priority ที่เลือกไม่มี PD Range ใน Summary Project Order' }[this._mainPdEmptyReason] || 'กรุณาระบุหรือเลือกเลขที่ PD ตัว Main จากช่องค้นหาด้านบน หรือเลือกจากแถบด้านซ้าย เพื่อดูผังโครงสร้างชุดประกอบ'}
@@ -2269,6 +2280,7 @@ export class AssemblyTreeController {
     // Legend: share of PDs per status colour (all PDs of this assembly set, warehouse raw material rows excluded)
     {
       const pdNodes = allNodes.filter(n => !n.isRawMat);
+      this._legendNodes = pdNodes; // listed by double click on a legend row
       const total = pdNodes.length;
       const counts = { done: 0, active: 0, released: 0, waiting: 0 };
       pdNodes.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });

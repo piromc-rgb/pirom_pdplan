@@ -3411,7 +3411,7 @@ class App {
     const mainLayout = document.querySelector('.main-layout');
 
     if (isAssembly) {
-      if (backlogHeaderTitle) backlogHeaderTitle.textContent = '🌿 โครงสร้างชุดประกอบ (TREE)';
+      if (backlogHeaderTitle) backlogHeaderTitle.textContent = 'โครงสร้างชุดประกอบ (TREE)';
       if (btnAddPd) btnAddPd.style.display = 'none';
       if (btnImportExcel) btnImportExcel.style.display = 'none';
       if (btnViewCompletedPd) btnViewCompletedPd.style.display = 'none';
