@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="https://mie-solutions.com/wp-content/themes/mie/favicon-32x32.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CHAKEN Planing V5.245 - Production Scheduling Command Center</title>
+    <title>CHAKEN Planing V5.246 - Production Scheduling Command Center</title>
     <!-- Import Google Fonts: Inter and Orbitron for industrial/high-tech UI -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -655,24 +655,24 @@
                   <div style="font-weight: 700; font-size: 11px; color: #000000; margin-bottom: 5px;">Status</div>
                   <div style="display: flex; flex-direction: column; gap: 4px; font-size: 9.5px; font-weight: 600; color: #000000;">
                     <div class="assembly-legend-row" title="ดับเบิลคลิกเพื่อดูรายการ PD" style="cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px;">
-                      <span class="assembly-legend-pct" data-status="done" style="min-width: 40px; text-align: right; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                       <div class="" style="width: 22px; height: 14px; background: linear-gradient(to bottom, #ede9fe, #c4b5fd); border: 1.5px solid #5b21b6; border-radius: 2px; flex-shrink: 0;"></div>
-                      <span>Closed / Completed</span>
+                      <span title="Closed / Completed">Closed</span>
+                      <span class="assembly-legend-pct" data-status="done" style="text-align: left; margin-left: 2px; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                     </div>
                     <div class="assembly-legend-row" title="ดับเบิลคลิกเพื่อดูรายการ PD" style="cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px;">
-                      <span class="assembly-legend-pct" data-status="active" style="min-width: 40px; text-align: right; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                       <div class="tree-blink-green" style="width: 22px; height: 14px; background: #86efac; border: 1.5px solid #166534; border-radius: 2px; flex-shrink: 0;"></div>
-                      <span>Active (In Production)</span>
+                      <span title="Active (In Production)">Active</span>
+                      <span class="assembly-legend-pct" data-status="active" style="text-align: left; margin-left: 2px; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                     </div>
                     <div class="assembly-legend-row" title="ดับเบิลคลิกเพื่อดูรายการ PD" style="cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px;">
-                      <span class="assembly-legend-pct" data-status="released" style="min-width: 40px; text-align: right; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                       <div class="tree-blink-yellow" style="width: 22px; height: 14px; background: #fde047; border: 1.5px solid #854d0e; border-radius: 2px; flex-shrink: 0;"></div>
-                      <span>Released (Not Started)</span>
+                      <span title="Released (Not Started)">Released</span>
+                      <span class="assembly-legend-pct" data-status="released" style="text-align: left; margin-left: 2px; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                     </div>
                     <div class="assembly-legend-row" title="ดับเบิลคลิกเพื่อดูรายการ PD" style="cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px;">
-                      <span class="assembly-legend-pct" data-status="waiting" style="min-width: 40px; text-align: right; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                       <div class="" style="width: 22px; height: 14px; background: linear-gradient(to bottom, #fee2e2, #fca5a5); border: 1.5px solid #991b1b; border-radius: 2px; flex-shrink: 0;"></div>
-                      <span>Waiting / Scheduled</span>
+                      <span title="Waiting / Scheduled">Waiting</span>
+                      <span class="assembly-legend-pct" data-status="waiting" style="text-align: left; margin-left: 2px; font-weight: 800; font-size: 10px; color: #0f172a; font-variant-numeric: tabular-nums;">-</span>
                     </div>
                   </div>
                 </div>
