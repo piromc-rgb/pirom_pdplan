@@ -131,7 +131,7 @@ class App {
   initHeaderDateTime() {
     const headerDateTime = document.getElementById('header-datetime-text');
     if (headerDateTime) {
-      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.235';
+      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.236';
       const updateDateTime = () => {
         const now = new Date();
         const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
@@ -3529,7 +3529,7 @@ class App {
     });
 
     // Sync Production Order List button visibility (only in PD view)
-    ['btn-pd-search', 'btn-dwg-search'].forEach(id => {
+    ['btn-pd-search', 'btn-dwg-search', 'btn-part-search'].forEach(id => {
       const btn = document.getElementById(id);
       if (!btn) return;
       btn.style.display = state.ganttMode === 'pd' ? 'inline-flex' : 'none';
