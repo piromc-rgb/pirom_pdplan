@@ -430,6 +430,11 @@ export class Scheduler {
   static isInParentPdRange(childWoId, parentWoId, options = {}) {
     const summary = options.projectPrioritySummary || (typeof window !== 'undefined' && window.state?.projectPrioritySummary);
     if (!summary) return true;
+    // Same rule as the Assembly Tree / PD window (all ranges of the parent's Priority in its project)
+    const st = options.state || (typeof window !== 'undefined' ? window.state : null);
+    if (st && st.projectPrioritySummary === summary && typeof st.isChildOutsideParentSummaryRange === 'function') {
+      return !st.isChildOutsideParentSummaryRange(parentWoId, childWoId);
+    }
     if (!options._pdRanges) {
       const ranges = [];
       Object.values(summary).forEach(arr => (Array.isArray(arr) ? arr : []).forEach(r => {

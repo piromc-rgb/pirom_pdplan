@@ -3918,18 +3918,21 @@ class CentralState {
     const pNum = num(parentPdId);
     if (isNaN(pNum)) return info;
     const parentProject = this._pdProject(parentPdId);
-    const closest = (sameProjectOnly) => {
+    // The PD made for this parent is the one nearest its number: the closest one after it (within 500), else the
+    // closest one before it (a child PD is often released before its parent; older PDs of the same drawing are
+    // far away and belong to earlier jobs).
+    const closest = (sameProjectOnly, after) => {
       let best = null;
       let bestDiff = Infinity;
       cands.forEach(c => {
-        const d = num(c.pdId) - pNum;
-        if (!(d > 0) || d > 500 || c.pdId === parentPdId) return;
+        const d = after ? num(c.pdId) - pNum : pNum - num(c.pdId);
+        if (!(d > 0) || d > (after ? 500 : 1000) || c.pdId === parentPdId) return;
         if (sameProjectOnly && String(c.project || '').trim() !== parentProject) return;
         if (d < bestDiff) { best = c; bestDiff = d; }
       });
       return best;
     };
-    const best = (parentProject && closest(true)) || closest(false);
+    const best = (parentProject && closest(true, true)) || closest(false, true) || (parentProject && closest(true, false)) || closest(false, false);
     if (!best) return info;
     return { pdId: best.pdId, orderStatus: best.orderStatus, project: best.project, operations: best.operations, candidates: cands };
   }
@@ -3961,6 +3964,8 @@ class CentralState {
   isChildOutsideParentSummaryRange(parentPdId, childPdId) {
     const sum = this.projectPrioritySummary;
     if (!sum || !parentPdId || !childPdId) return false;
+    // Every child PD the parent's BOM lists is shown, whatever its PD number (Assembly Level 1 = all BOM items)
+    if (this.hasBom(parentPdId) && this.getBomChildSet(parentPdId).has(childPdId)) return false;
     const num = (id) => { const m = String(id).match(/\d+/); return m ? parseInt(m[0], 10) : NaN; };
     const pn = num(parentPdId), cn = num(childPdId);
     if (!Number.isFinite(pn) || !Number.isFinite(cn)) return false;
