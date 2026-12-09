@@ -918,7 +918,7 @@ export class ResourcesController {
     all.forEach(id => { let i = id.indexOf('-'); while (i !== -1) { link(id.substring(0, i), id); i = id.indexOf('-', i + 1); } });
     (st.assemblyLinks || []).forEach(l => {
       const p = (l.to || '').split('-')[0], c = (l.from || '').split('-')[0];
-      if (!st.isStaleCandidateChild(p, c)) link(p, c);
+      if (!st.isLinkOutsideBom(p, c, l)) link(p, c);
     });
     all.forEach(pid => {
       ((st.planMaterials || {})[pid] || []).forEach(m => link(pid, st.getChildPdIdForMat(String(m.mat || '').trim(), pid)));

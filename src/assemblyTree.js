@@ -1169,7 +1169,7 @@ export class AssemblyTreeController {
     (this.state.assemblyLinks || []).forEach(link => {
       const fromWo = (link.from || '').split('-')[0];
       const toWo = (link.to || '').split('-')[0];
-      if (this.state.isStaleCandidateChild(toWo, fromWo)) return;
+      if (this.state.isLinkOutsideBom(toWo, fromWo, link)) return;
       addLink(toWo, fromWo);
     });
 
@@ -1381,7 +1381,7 @@ export class AssemblyTreeController {
       (this.state.assemblyLinks || []).forEach(link => {
         const fromWo = (link.from || '').split('-')[0];
         const toWo = (link.to || '').split('-')[0];
-        if (toWo === woId && fromWo && fromWo !== woId && !seenPds.has(fromWo) && !this.state.isStaleCandidateChild(woId, fromWo)) {
+        if (toWo === woId && fromWo && fromWo !== woId && !seenPds.has(fromWo) && !this.state.isLinkOutsideBom(woId, fromWo, link)) {
           seenPds.add(fromWo);
           childPds.push({ pdId: fromWo, matCode: '', item: null });
         }
@@ -2454,8 +2454,14 @@ export class AssemblyTreeController {
         <div style="font-size: 8.5px; font-weight: 700; color: #0369a1; font-family: monospace; line-height: 1.1; margin-top: 1px;" title="${node.dwgNo}">${node.dwgNo}</div>
       ` : '';
 
+      // Assembly Level: 0 = the PD being viewed, 1 = child PDs in its drawing's BOM, 2 = their children, ... (a
+      // standard part (10-digit code) belongs to its parent PD, so it carries no level of its own)
+      const levelBadgeHtml = (isRaw || node.isVirtual) ? '' : `
+        <span class="tree-level-badge" title="Assembly Level ${node.depth}" style="position: absolute; top: -9px; left: 8px; padding: 0 7px; height: 16px; line-height: 16px; border-radius: 8px; background: ${node.depth === 0 ? '#0f172a' : '#2563eb'}; color: #ffffff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact;">Level ${node.depth}</span>`;
+
       nodesHtml += `
         <div class="assembly-node-card ${blinkClass}" data-node-key="${node.nodeKey}" data-wo-id="${node.id}" data-is-raw="${isRaw}" data-parent-wo-id="${node.parentWoId || ''}" style="position: absolute; left: ${node.x}px; top: ${node.y}px; width: ${NODE_WIDTH}px; height: ${NODE_HEIGHT}px; background: ${bgGradient}; border: 2px solid ${borderColor}; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.15); cursor: pointer; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; user-select: none; transition: transform 0.2s, box-shadow 0.2s;" title="${isRaw ? `คลิกเพื่อดูรายการวัสดุและชิ้นส่วนประกอบ: ${node.partName}` : `คลิกเพื่อดูรายละเอียดขั้นตอนและแผนการผลิต: ${node.id}`}">
+          ${levelBadgeHtml}
           <div style="font-weight: 900; font-size: 13px; color: #000000; letter-spacing: 0.2px; text-transform: uppercase;">${cardTitle}</div>
           ${cardDwg}
           <div style="font-size: 9.5px; font-weight: 700; color: #334155; margin-top: 2px; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${node.partName}">

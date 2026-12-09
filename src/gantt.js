@@ -794,7 +794,7 @@ export class GanttController {
       (this.state.assemblyLinks || []).forEach(l => {
         const fromWo = (l.from || '').split('-')[0];
         const toWo = (l.to || '').split('-')[0];
-        if (fromWo && toWo && fromWo !== toWo && map.has(toWo) && !this.state.isStaleCandidateChild(toWo, fromWo)) {
+        if (fromWo && toWo && fromWo !== toWo && map.has(toWo) && !this.state.isLinkOutsideBom(toWo, fromWo, l)) {
           const list = map.get(toWo);
           if (!list.includes(fromWo)) list.push(fromWo);
         }

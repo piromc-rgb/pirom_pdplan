@@ -287,10 +287,10 @@ export class Scheduler {
     return entry.pdId;
   }
 
-  // A link to an older PD of a drawing whose newer PD is the real child (see State.isStaleCandidateChild)
-  static isStaleChildLink(parentWoId, childWoId, options = {}) {
+  // A link the parent's BOM does not back (see State.isLinkOutsideBom)
+  static isStaleChildLink(parentWoId, childWoId, options = {}, link = null) {
     const st = options.state || (typeof window !== 'undefined' ? window.state : null);
-    return Boolean(st && typeof st.isStaleCandidateChild === 'function' && st.isStaleCandidateChild(parentWoId, childWoId));
+    return Boolean(st && typeof st.isLinkOutsideBom === 'function' && st.isLinkOutsideBom(parentWoId, childWoId, link));
   }
 
   static getChildWoIds(parentWoId, options = {}) {
@@ -335,7 +335,7 @@ export class Scheduler {
           const link = assemblyLinks[i];
           const fromWo = (link.from || '').split('-')[0];
           const toWo = (link.to || '').split('-')[0];
-          if (toWo && fromWo && toWo !== fromWo && !Scheduler.isStaleChildLink(toWo, fromWo, options)) {
+          if (toWo && fromWo && toWo !== fromWo && !Scheduler.isStaleChildLink(toWo, fromWo, options, link)) {
             let list = lMap.get(toWo);
             if (!list) {
               list = [];
@@ -457,12 +457,12 @@ export class Scheduler {
 
     if (!Scheduler.isInParentPdRange(childWoId, parentWoId, options)) return false;
 
-    const hasLink = assemblyLinks.some(l => {
+    const link = assemblyLinks.find(l => {
       const f = (l.from || '').split('-')[0];
       const t = (l.to || '').split('-')[0];
       return f === childWoId && t === parentWoId;
     });
-    if (hasLink && !Scheduler.isStaleChildLink(parentWoId, childWoId, options)) return true;
+    if (link && !Scheduler.isStaleChildLink(parentWoId, childWoId, options, link)) return true;
 
     const mats = planMaterials[parentWoId] || [];
     for (const item of mats) {

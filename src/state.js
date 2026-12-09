@@ -2201,7 +2201,7 @@ class CentralState {
     const exists = this.assemblyLinks.some(link => link.from === fromId && link.to === toId);
     if (!exists) {
       this.saveStateToHistory();
-      this.assemblyLinks.push({ from: fromId, to: toId });
+      this.assemblyLinks.push({ from: fromId, to: toId, manual: true }); // drawn by hand: kept even when the parent's BOM does not list the child
       this.savePlanToFile();
       this.notify();
       this.dispatchHistoryEvent();
@@ -2290,7 +2290,8 @@ class CentralState {
       const parentKey = getParentKey(childKey);
       if (parentKey && keyToWoIdMap.has(parentKey)) {
         const parentWoId = keyToWoIdMap.get(parentKey);
-        if (parentWoId !== childWoId && woJobsMap.has(parentWoId)) {
+        // Part-name numbering ("04-00" under "04") is only a guess: a PD with a BOM gets its children from the BOM
+        if (parentWoId !== childWoId && woJobsMap.has(parentWoId) && !this.hasBom(parentWoId)) {
           const childSteps = [...woJobsMap.get(childWoId)].sort((a, b) => (b.stepNum || 0) - (a.stepNum || 0));
           const childFinalStep = childSteps[0];
 
@@ -2355,8 +2356,8 @@ class CentralState {
     // Preserve existing custom links
     const existing = this.assemblyLinks || [];
     existing.forEach(l => {
-      // Drop links to an older PD of the same drawing that an earlier version of this method created
-      if (this.isStaleCandidateChild(this.parseStepId(l.to).woId, this.parseStepId(l.from).woId)) return;
+      // Drop links the parent's BOM does not back (name-based guesses and links to older PDs of the same drawing)
+      if (this.isLinkOutsideBom(this.parseStepId(l.to).woId, this.parseStepId(l.from).woId, l)) return;
       const k = `${l.from}->${l.to}`;
       if (!linkSet.has(k)) {
         linkSet.add(k);
@@ -2774,7 +2775,7 @@ class CentralState {
     (this.assemblyLinks || []).forEach(link => {
       const fromWo = this.parseStepId(link.from).woId;
       const toWo = this.parseStepId(link.to).woId;
-      if (toWo && fromWo && fromWo !== toWo) {
+      if (toWo && fromWo && fromWo !== toWo && !this.isLinkOutsideBom(toWo, fromWo, link)) {
         if (!parentToLinkedChildren.has(toWo)) parentToLinkedChildren.set(toWo, []);
         parentToLinkedChildren.get(toWo).push(fromWo);
       }
@@ -2816,9 +2817,7 @@ class CentralState {
       // 2. From assemblyLinks (O(1) map lookup)
       const linkedChildren = parentToLinkedChildren.get(curWoId);
       if (linkedChildren) {
-        for (let i = 0; i < linkedChildren.length; i++) {
-          if (!this.isStaleCandidateChild(curWoId, linkedChildren[i])) addChild(linkedChildren[i]);
-        }
+        for (let i = 0; i < linkedChildren.length; i++) addChild(linkedChildren[i]);
       }
 
       // 3. Direct woId dash-suffix children (O(1) map lookup)
@@ -2829,7 +2828,7 @@ class CentralState {
 
       // 4. Part key dash-suffix children (e.g. SR-268-0-1 -> SR-268-0)
       const curPartKey = woIdToPartKey.get(curWoId);
-      if (curPartKey && curPartKey.includes('-') && !/^\d+-\d+$/.test(curPartKey)) {
+      if (curPartKey && curPartKey.includes('-') && !/^\d+-\d+$/.test(curPartKey) && !this.hasBom(curWoId)) {
         partKeyToWoIds.forEach((woSet, candidateKey) => {
           if (candidateKey.startsWith(curPartKey + '-')) {
             const suffix = candidateKey.slice(curPartKey.length + 1);
@@ -3858,21 +3857,50 @@ class CentralState {
     return this._pickChildCandidate(this.dwgToPdMap ? this.dwgToPdMap[matCode] : null, parentPdId)?.pdId;
   }
 
-  // True when `childPdId` is another PD of a drawing that `parentPdId` uses as a part, but not the one
-  // getChildPdIdForMat picks (e.g. an older job of the same part). Links to it are stale.
-  isStaleCandidateChild(parentPdId, childPdId) {
-    const mats = this.planMaterials?.[parentPdId];
-    if (!Array.isArray(mats) || !childPdId) return false;
-    let stale = false;
-    for (const m of mats) {
-      const code = String(m.mat || '').trim();
-      const e = code && this.dwgToPdMap ? this.dwgToPdMap[code] : null;
-      if (!e || !Array.isArray(e.candidates) || e.candidates.length < 2) continue;
-      if (![e, ...e.candidates].some(c => c && c.pdId === childPdId)) continue;
-      if (this.getChildPdIdForMat(code, parentPdId) === childPdId) return false;
-      stale = true;
+  // A parent PD with a Plan + Mat BOM has exactly the child PDs that BOM lists. This is that set: the PD each
+  // BOM line resolves to (same pick as the PD detail window), a BOM line that is itself a PD id, and - when the
+  // Status Overview does not know the code - the first live PD with that drawing number.
+  getBomChildSet(parentPdId) {
+    const key = [this.planMaterials, this.dwgToPdMap, (this.scheduledJobs || []).length, (this.workOrders || []).length];
+    if (!this._bomChildCache || this._bomChildCacheKey.some((v, i) => v !== key[i])) {
+      this._bomChildCache = new Map();
+      this._bomChildCacheKey = key;
+      this._dwgFirstPd = null;
     }
-    return stale;
+    let set = this._bomChildCache.get(parentPdId);
+    if (set) return set;
+    set = new Set();
+    const mats = this.planMaterials ? this.planMaterials[parentPdId] : null;
+    (Array.isArray(mats) ? mats : []).forEach(m => {
+      const code = String(m.mat || '').trim();
+      if (!code) return;
+      const picked = this.getChildPdIdForMat(code, parentPdId);
+      if (picked) { set.add(picked); return; }
+      set.add(code);
+      if (!this._dwgFirstPd) {
+        this._dwgFirstPd = new Map();
+        (this.scheduledJobs || []).forEach(j => { const d = j.dwgNo && j.dwgNo.trim(); if (d && j.woId && !this._dwgFirstPd.has(d)) this._dwgFirstPd.set(d, j.woId); });
+        (this.workOrders || []).forEach(w => { const d = w.dwgNo && w.dwgNo.trim(); if (d && w.id && !this._dwgFirstPd.has(d)) this._dwgFirstPd.set(d, w.id); });
+      }
+      if (this._dwgFirstPd.has(code)) set.add(this._dwgFirstPd.get(code));
+    });
+    this._bomChildCache.set(parentPdId, set);
+    return set;
+  }
+
+  hasBom(parentPdId) {
+    const mats = this.planMaterials ? this.planMaterials[parentPdId] : null;
+    return Array.isArray(mats) && mats.length > 0;
+  }
+
+  // True when an assembly link makes `childPdId` a child of `parentPdId` although the parent's BOM does not list it
+  // (a guess from part names, or a link to an older PD of the same drawing). Parents without a BOM keep all their
+  // links, and so do links drawn by hand on the Board (flagged manual).
+  isLinkOutsideBom(parentPdId, childPdId, link = null) {
+    if (link && link.manual) return false;
+    if (!parentPdId || !childPdId || childPdId === parentPdId || !this.hasBom(parentPdId)) return false;
+    if (String(childPdId).startsWith(parentPdId + '-')) return false;
+    return !this.getBomChildSet(parentPdId).has(childPdId);
   }
 
   // Dwg-map entry of one specific PD (its own Order Status / operations) when the drawing has several PDs
