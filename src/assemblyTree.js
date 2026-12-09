@@ -170,6 +170,10 @@ export class AssemblyTreeController {
       if (info && info.pdId && !pdToDwgInfo.has(info.pdId)) {
         pdToDwgInfo.set(info.pdId, { dwgNo: dwg, ...info });
       }
+      // Other PDs of the same drawing
+      (info?.candidates || []).forEach(c => {
+        if (c && c.pdId && !pdToDwgInfo.has(c.pdId)) pdToDwgInfo.set(c.pdId, { dwgNo: dwg, ...c });
+      });
     }
 
     const jobsByWoId = new Map();
@@ -1171,7 +1175,6 @@ export class AssemblyTreeController {
     // 2. Plan + Mat (planMaterials & dwgToPdMap)
     // Brings in all related child PDs from materials (welding/mechanical assembly)
     if (this.state.planMaterials) {
-      const dwgMap = this.state.dwgToPdMap || {};
       const knownJobs = indexes.knownJobs;
 
       for (const [parentWoId, mats] of Object.entries(this.state.planMaterials)) {
@@ -1182,7 +1185,7 @@ export class AssemblyTreeController {
           const matCode = String(item.mat || '').trim();
           if (!matCode) continue;
 
-          let childWoId = dwgMap[matCode]?.pdId;
+          let childWoId = this.state.getChildPdIdForMat(matCode, parentWoId);
           if (!childWoId && knownJobs.has(matCode)) {
             const match = knownJobs.get(matCode);
             childWoId = match.woId || match.id;
@@ -1337,7 +1340,6 @@ export class AssemblyTreeController {
     }
 
     const indexes = this.getIndexMaps();
-    const dwgMap = this.state.dwgToPdMap || {};
     const knownJobs = indexes.knownJobs;
     const allKnown = indexes.allKnownIds;
 
@@ -1350,7 +1352,7 @@ export class AssemblyTreeController {
       for (const item of mats) {
         const matCode = String(item.mat || '').trim();
         if (!matCode) continue;
-        let childPdId = dwgMap[matCode]?.pdId;
+        let childPdId = this.state.getChildPdIdForMat(matCode, woId);
         if (!childPdId && knownJobs.has(matCode)) {
           const match = knownJobs.get(matCode);
           childPdId = match.woId || match.id;
@@ -1406,7 +1408,7 @@ export class AssemblyTreeController {
       const backlog = indexes.backlogByWoId.get(id);
 
       let dwgNo = jobs[0]?.dwgNo || backlog?.dwgNo || '';
-      let dwgInfo = dwgNo ? dwgMap[dwgNo] : indexes.pdToDwgInfo.get(id);
+      let dwgInfo = dwgNo ? this.state.getDwgInfoForPd(dwgNo, id) : indexes.pdToDwgInfo.get(id);
       if (!dwgNo && dwgInfo) {
         dwgNo = dwgInfo.dwgNo || '';
       }
@@ -1678,7 +1680,7 @@ export class AssemblyTreeController {
         const matCode = String(m.mat || '').trim();
         if (!matCode) continue;
 
-        let childPdId = dwgMap[matCode]?.pdId;
+        let childPdId = this.state.getChildPdIdForMat(matCode, pdId);
         if (!childPdId && knownJobs.has(matCode)) {
           const match = knownJobs.get(matCode);
           childPdId = match.woId || match.id;
@@ -1735,7 +1737,7 @@ export class AssemblyTreeController {
         if (item.isChildPd && item.childPdId) {
           const childJobs = indexes.jobsByWoId.get(item.childPdId) || [];
           const childBacklog = indexes.backlogByWoId.get(item.childPdId);
-          const childDwgInfo = dwgMap[item.mat] || indexes.pdToDwgInfo.get(item.childPdId);
+          const childDwgInfo = this.state.getDwgInfoForPd(item.mat, item.childPdId) || indexes.pdToDwgInfo.get(item.childPdId);
 
           const totalSteps = childJobs.length + (childBacklog ? childBacklog.steps.length : 0);
           const completedSteps = childJobs.filter(j => j.status === 'Completed').length;
