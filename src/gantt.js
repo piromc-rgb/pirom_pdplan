@@ -465,6 +465,7 @@ export class GanttController {
 
     document.getElementById('btn-pd-search')?.addEventListener('click', () => this.showPdSearchModal());
     document.getElementById('btn-dwg-search')?.addEventListener('click', () => this.showPdSearchModal(false, 'dwg'));
+    document.getElementById('btn-part-search')?.addEventListener('click', () => this.showPdSearchModal(false, 'part'));
 
     // Double click the "PRODUCTION ORDER" column header to search for a PD
     document.getElementById('row-label-header')?.addEventListener('dblclick', (e) => {
@@ -3303,7 +3304,8 @@ export class GanttController {
 
   // Double-click on any Production Order / Assembly Set row label opens this -
   // search by PD number and jump straight to it.
-  // mode 'dwg' matches Item / Drawing No. only. Reopening with preserveQuery keeps the last mode.
+  // mode 'dwg' matches Item / Drawing No. only, 'part' matches the part/description name only.
+  // Reopening with preserveQuery keeps the last mode.
   showPdSearchModal(preserveQuery = false, mode = null) {
     const modal = document.getElementById('pd-search-modal');
     const input = document.getElementById('pd-search-input');
@@ -3314,12 +3316,14 @@ export class GanttController {
     else if (!preserveQuery) this._pdSearchMode = 'pd';
 
     const renderResults = (query) => {
-      const byDwg = this._pdSearchMode === 'dwg';
+      const searchMode = this._pdSearchMode;
+      const byDwg = searchMode === 'dwg';
+      const byPart = searchMode === 'part';
       const q = query.trim().toLowerCase();
       resultsEl.innerHTML = '';
 
       if (!q) {
-        emptyMsg.textContent = byDwg ? 'พิมพ์ Item / DWG No. เพื่อค้นหา' : 'พิมพ์เพื่อค้นหา Production Order';
+        emptyMsg.textContent = byDwg ? 'พิมพ์ Item / DWG No. เพื่อค้นหา' : byPart ? 'พิมพ์ชื่อชิ้นงานเพื่อค้นหา' : 'พิมพ์เพื่อค้นหา Production Order';
         emptyMsg.classList.remove('hidden');
         return;
       }
@@ -3355,21 +3359,22 @@ export class GanttController {
         add(wo.id, { partName: wo.partName, dwgNo: wo.dwgNo, customer: wo.customer, where: 'backlog' });
       });
       const closedIds = new Set([...(typeof state.getCompletedPdIds === 'function' ? state.getCompletedPdIds() : []), ...Object.keys(state.completedOpHistory || {})]);
-      // Item search also covers PDs that are only known from the Status Overview drawing map
-      const extraIds = byDwg ? [...codesOf.keys()].filter(id => !closedIds.has(id)) : [];
+      // Item / Part Name search also covers PDs that are only known from the Status Overview drawing map
+      const extraIds = (byDwg || byPart) ? [...codesOf.keys()].filter(id => !closedIds.has(id)) : [];
       [...closedIds, ...extraIds].forEach(id => {
         if (found.has(id)) return;
         const d = dwgOf.get(id) || {};
         add(id, { partName: d.partName, dwgNo: d.dwgNo, where: closedIds.has(id) ? 'closed' : 'overview' });
       });
-      // Each space-separated term must appear in the PD number ('pd' mode) or in one Item /
-      // Drawing No. ('dwg' mode), in any order.
+      // Each space-separated term must appear in the PD number ('pd' mode), in one Item /
+      // Drawing No. ('dwg' mode), or in the part name ('part' mode), in any order.
       const terms = q.split(/\s+/).filter(Boolean);
       const results = Array.from(found.values()).filter(r => {
         const d = dwgOf.get(r.woId) || {};
         const partName = r.partName || d.partName || '';
         const dwgNo = r.dwgNo || d.dwgNo || '';
         r.partName = partName; r.dwgNo = dwgNo;
+        if (byPart) return terms.every(t => partName.toLowerCase().includes(t));
         if (!byDwg) return terms.every(t => r.woId.toLowerCase().includes(t));
         const codes = [dwgNo, ...(codesOf.get(r.woId) || [])].filter(Boolean);
         const hit = codes.find(code => terms.every(t => code.toLowerCase().includes(t)));
@@ -3465,9 +3470,10 @@ export class GanttController {
     }
 
     const isDwg = this._pdSearchMode === 'dwg';
+    const isPart = this._pdSearchMode === 'part';
     const title = document.getElementById('pd-search-title');
-    if (title) title.textContent = isDwg ? '🔍 ค้นหาด้วย Item / DWG No.' : '🔍 ค้นหา Production Order';
-    input.placeholder = isDwg ? 'พิมพ์ Item หรือ Drawing Number...' : 'ค้นหาด้วย PD Number...';
+    if (title) title.textContent = isDwg ? '🔍 ค้นหาด้วย Item / DWG No.' : isPart ? '🔍 ค้นหาด้วยชื่อชิ้นงาน' : '🔍 ค้นหา Production Order';
+    input.placeholder = isDwg ? 'พิมพ์ Item หรือ Drawing Number...' : isPart ? 'พิมพ์ชื่อชิ้นงาน เช่น 06-00 Assembly Arm แกน Z...' : 'ค้นหาด้วย PD Number...';
 
     if (!preserveQuery) input.value = '';
     // The input listener keeps the first renderResults closure, which reads the mode live
