@@ -837,7 +837,7 @@ export class AssemblyTreeController {
 
     const project = jobs[0]?.project || backlog?.project || dwgInfo?.project || (jobs[0]?.so) || '-';
     const customer = jobs[0]?.customer || backlog?.customer || dwgInfo?.customer || '-';
-    const partName = jobs[0]?.partName || backlog?.partName || dwgInfo?.partName || rootWoId;
+    const partName = jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description) || rootWoId;
     const qty = jobs[0]?.qty || backlog?.qty || dwgInfo?.qty || 1;
 
     const setElem = (id, text) => {
@@ -1285,7 +1285,7 @@ export class AssemblyTreeController {
         const backlog = indexes.backlogByWoId.get(woId);
         const dwgInfo = indexes.pdToDwgInfo.get(woId);
         const dwgNo = jobs[0]?.dwgNo || backlog?.dwgNo || dwgInfo?.dwgNo || '';
-        const partName = jobs[0]?.partName || backlog?.partName || dwgInfo?.partName || woId;
+        const partName = jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description) || woId;
 
         const item = { id: woId, partName, dwgNo, isRoot: !parentOf.has(woId) };
         if (!parentOf.has(woId)) {
@@ -1319,7 +1319,7 @@ export class AssemblyTreeController {
         const dwgInfo = indexes.pdToDwgInfo.get(first);
         assemblies.push({
           id: first,
-          partName: jobs[0]?.partName || backlog?.partName || dwgInfo?.partName || first,
+          partName: jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description) || first,
           dwgNo: jobs[0]?.dwgNo || backlog?.dwgNo || dwgInfo?.dwgNo || '',
           isRoot: true
         });
@@ -1414,7 +1414,7 @@ export class AssemblyTreeController {
         dwgNo = dwgInfo.dwgNo || '';
       }
 
-      let partName = jobs[0]?.partName || backlog?.partName || dwgInfo?.partName;
+      let partName = jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description);
       if (!partName) {
         const mats = this.state.planMaterials?.[id];
         if (Array.isArray(mats) && mats.length > 0) {
@@ -2298,9 +2298,12 @@ export class AssemblyTreeController {
           `<div style="display:flex;align-items:center;gap:8px;"><span style="min-width:52px;font-weight:800;">Level ${lv}</span><span style="min-width:40px;text-align:right;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;">${perLevel.get(lv).size}</span><span>PD</span></div>`
         ).join('') + `<div style="display:flex;align-items:center;gap:8px;border-top:1px solid #cbd5e1;margin-top:2px;padding-top:3px;"><span style="min-width:52px;font-weight:800;">รวม</span><span style="min-width:40px;text-align:right;font-weight:800;color:#0f172a;">${new Set(pdNodes.map(n => n.id)).size}</span><span>PD (ไม่ซ้ำ)</span></div>`;
       }
-      const total = pdNodes.length;
+      // Count each PD once: the same PD used under several parents is drawn several times in the tree
+      const uniquePds = new Map();
+      pdNodes.forEach(n => { if (!uniquePds.has(n.id)) uniquePds.set(n.id, n); });
+      const total = uniquePds.size;
       const counts = { done: 0, active: 0, released: 0, waiting: 0 };
-      pdNodes.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });
+      uniquePds.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });
       document.querySelectorAll('.assembly-legend-pct').forEach(el => {
         const c = counts[el.dataset.status] || 0;
         el.textContent = total > 0 ? `${(c / total * 100).toFixed(1)}%` : '-';
@@ -2482,9 +2485,9 @@ export class AssemblyTreeController {
           <div style="font-size: 9.5px; font-weight: 700; color: #334155; margin-top: 2px; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${node.partName}">
             ${node.partName}
           </div>
-          <div style="font-size: 8.5px; font-weight: 600; color: ${statusTextColor}; margin-top: 2px; text-transform: uppercase;">
+          ${(!isRaw && node.visual === 'done') ? '' : `<div style="font-size: 8.5px; font-weight: 600; color: ${statusTextColor}; margin-top: 2px; text-transform: uppercase;">
             ${node.stepNames}
-          </div>
+          </div>`}
           ${expandBtnHtml}
         </div>
       `;
