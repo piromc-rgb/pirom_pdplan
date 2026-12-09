@@ -808,7 +808,7 @@ export class GanttController {
           const listSet = new Set(list);
           mats.forEach(item => {
             const matCode = String(item.mat || '').trim();
-            const childWoId = this.state.dwgToPdMap[matCode]?.pdId;
+            const childWoId = this.state.getChildPdIdForMat(matCode, parentId);
             if (childWoId && childWoId !== parentId && map.has(parentId) && !listSet.has(childWoId)) {
               list.push(childWoId);
               listSet.add(childWoId);
@@ -3021,7 +3021,7 @@ export class GanttController {
     if (this.state.planMaterials && this.state.planMaterials[woId]) {
       this.state.planMaterials[woId].forEach(item => {
         const matCode = String(item.mat || '').trim();
-        const childId = this.state.dwgToPdMap?.[matCode]?.pdId;
+        const childId = this.state.getChildPdIdForMat(matCode, woId);
         if (childId && childId !== woId && !matChildIds.includes(childId)) {
           matChildIds.push(childId);
         }

@@ -3844,6 +3844,20 @@ class CentralState {
 
   // A Dwg can belong to several PDs. For a given parent PD, the child is the PD of that Dwg numbered closest AFTER
   // the parent (same SO preferred, within 500 PD numbers); otherwise the map's default PD is used.
+  // PD that makes `matCode` for a parent PD. A drawing can have several PDs (older jobs, other orders), so this uses
+  // the same pick as the PD detail window: the closest PD numbered after the parent.
+  getChildPdIdForMat(matCode, parentPdId) {
+    return this._pickChildCandidate(this.dwgToPdMap ? this.dwgToPdMap[matCode] : null, parentPdId)?.pdId;
+  }
+
+  // Dwg-map entry of one specific PD (its own Order Status / operations) when the drawing has several PDs
+  getDwgInfoForPd(dwgNo, pdId) {
+    const e = this.dwgToPdMap ? this.dwgToPdMap[dwgNo] : null;
+    if (!e || !pdId || e.pdId === pdId) return e;
+    const c = (e.candidates || []).find(x => x && x.pdId === pdId);
+    return c ? { ...e, ...c } : e;
+  }
+
   _pickChildCandidate(info, parentPdId) {
     const cands = info && info.candidates;
     if (!Array.isArray(cands) || cands.length < 2 || !parentPdId) return info;
