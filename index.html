@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="https://mie-solutions.com/wp-content/themes/mie/favicon-32x32.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CHAKEN Planing V5.236 - Production Scheduling Command Center</title>
+    <title>CHAKEN Planing V5.237 - Production Scheduling Command Center</title>
     <!-- Import Google Fonts: Inter and Orbitron for industrial/high-tech UI -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -472,19 +472,9 @@
               <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
                 <div class="time-scale-selector" id="time-scale-selector">
                   <button id="btn-timeline-zoom-out" class="btn-fit-scale" title="Zoom Out (ย่อ) · Ctrl + ล้อเมาส์เลื่อนลง">&minus;</button>
+                  <input type="range" id="timeline-scale-slider" class="timeline-scale-slider" min="0" max="11" step="1" value="6" title="ลากเพื่อปรับช่วงเวลาแสดงผล: 1m → FIT">
+                  <span id="timeline-scale-label" class="timeline-scale-label">1D</span>
                   <button id="btn-timeline-zoom-in" class="btn-fit-scale" title="Zoom In (ขยาย) · Ctrl + ล้อเมาส์เลื่อนขึ้น">+</button>
-                  <button class="scale-btn" data-scale="min1">1m</button>
-                  <button class="scale-btn" data-scale="min5">5m</button>
-                  <button class="scale-btn" data-scale="min15">15m</button>
-                  <button class="scale-btn" data-scale="min30">30m</button>
-                  <button class="scale-btn" data-scale="hr">1H</button>
-                  <button class="scale-btn" data-scale="hr4">4H</button>
-                  <button class="scale-btn active" data-scale="day">1D</button>
-                  <button class="scale-btn" data-scale="week">1W</button>
-                  <button class="scale-btn" data-scale="month">1M</button>
-                  <button class="scale-btn" data-scale="quarter">1Q</button>
-                  <button class="scale-btn" data-scale="year">1Y</button>
-                  <button id="btn-timeline-fit" class="btn-fit-scale" title="Auto-fit all tasks (ปรับแผนงานให้พอดีหน้าจอ)">FIT</button>
                 </div>
                 <div class="gantt-mode-selector" id="gantt-mode-selector">
                   <button class="mode-btn active" data-mode="wc">Work Center</button>

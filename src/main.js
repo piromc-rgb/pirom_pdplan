@@ -22,6 +22,11 @@ import { MatIssueReportController } from './matIssueReport.js';
 import { BacklogMatSummaryController } from './backlogMatSummary.js';
 import { StorageSyncManager } from './storageSync.js';
 
+// Timeline zoom ladder shared by the scale slider and the +/- zoom buttons, finest to coarsest.
+// The slider's one extra step past 'year' is FIT (auto-fit the board to the scheduled jobs).
+const TIMELINE_SCALE_LADDER = ['min1', 'min5', 'min15', 'min30', 'hr', 'hr4', 'day', 'week', 'month', 'quarter', 'year'];
+const TIMELINE_SCALE_LABELS = { min1: '1m', min5: '5m', min15: '15m', min30: '30m', hr: '1H', hr4: '4H', day: '1D', week: '1W', month: '1M', quarter: '1Q', year: '1Y' };
+
 function getBaseDate() {
   return new Date(2026, 5, 22, 8, 0, 0); // Fixed epoch: Mon June 22 2026 8:00
 }
@@ -131,7 +136,7 @@ class App {
   initHeaderDateTime() {
     const headerDateTime = document.getElementById('header-datetime-text');
     if (headerDateTime) {
-      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.236';
+      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.237';
       const updateDateTime = () => {
         const now = new Date();
         const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
@@ -1086,31 +1091,35 @@ class App {
         this.showProductionOrderListModal();
       });
     }
-    // 3. Time Scale Selector (Trading Chart Zoom)
-    const scaleButtons = document.querySelectorAll('.scale-btn');
-    scaleButtons.forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const selectedScale = e.currentTarget.getAttribute('data-scale');
-        state.setActiveScale(selectedScale);
+    // 3. Time Scale Selector (Trading Chart Zoom) - a single slider from 1m (finest) up to
+    // FIT (one past the coarsest scale, which auto-fits the board to the scheduled jobs).
+    const timelineSlider = document.getElementById('timeline-scale-slider');
+    const timelineSliderLabel = document.getElementById('timeline-scale-label');
+    if (timelineSlider) {
+      timelineSlider.addEventListener('input', () => {
+        const idx = Number(timelineSlider.value);
+        if (timelineSliderLabel) timelineSliderLabel.textContent = idx >= TIMELINE_SCALE_LADDER.length ? 'FIT' : TIMELINE_SCALE_LABELS[TIMELINE_SCALE_LADDER[idx]];
       });
-    });
+      timelineSlider.addEventListener('change', () => {
+        const idx = Number(timelineSlider.value);
+        if (idx >= TIMELINE_SCALE_LADDER.length) {
+          if (state.scheduledJobs && state.scheduledJobs.length > 0) {
+            this.gantt.fitTasks(state.scheduledJobs);
+          } else {
+            alert('ไม่มีงานในบอร์ดเพื่อทำการปรับอัตโนมัติ / No scheduled jobs to fit.');
+            this.syncTimelineScaleSlider();
+          }
+        } else {
+          state.setActiveScale(TIMELINE_SCALE_LADDER[idx]);
+        }
+      });
+    }
 
     // Zoom In / Zoom Out buttons (also Ctrl + mouse wheel on the board, handled in gantt.js)
     const btnZoomIn = document.getElementById('btn-timeline-zoom-in');
     const btnZoomOut = document.getElementById('btn-timeline-zoom-out');
     if (btnZoomIn) btnZoomIn.addEventListener('click', () => this.gantt.zoomStep('in'));
     if (btnZoomOut) btnZoomOut.addEventListener('click', () => this.gantt.zoomStep('out'));
-
-    const btnTimelineFit = document.getElementById('btn-timeline-fit');
-    if (btnTimelineFit) {
-      btnTimelineFit.addEventListener('click', () => {
-        if (state.scheduledJobs && state.scheduledJobs.length > 0) {
-          this.gantt.fitTasks(state.scheduledJobs);
-        } else {
-          alert('ไม่มีงานในบอร์ดเพื่อทำการปรับอัตโนมัติ / No scheduled jobs to fit.');
-        }
-      });
-    }
 
     // 4. Backlog/Assembly (left sidebar) vs Resources (right sidebar) toggles.
     // Backlog and Assembly share the same left-panel space, so picking one puts
@@ -3473,6 +3482,16 @@ class App {
     }
   }
 
+  // Keeps the time scale slider's handle position and label text matching state.activeScale -
+  // called after any render and after a failed FIT (no jobs to fit snaps the slider back).
+  syncTimelineScaleSlider() {
+    const slider = document.getElementById('timeline-scale-slider');
+    const label = document.getElementById('timeline-scale-label');
+    const idx = TIMELINE_SCALE_LADDER.indexOf(state.activeScale);
+    if (slider && idx >= 0) slider.value = String(idx);
+    if (label) label.textContent = idx >= 0 ? TIMELINE_SCALE_LABELS[state.activeScale] : state.activeScale;
+  }
+
   renderAll() {
     // Each part is drawn on its own: an error in the Backlog panel (or any other part) must never leave the board
     // blank. If the Gantt board itself fails (e.g. data still being replaced) it is drawn once more shortly after.
@@ -3508,15 +3527,8 @@ class App {
       checkShowAllWc.checked = state.showAllWorkCenters;
     }
     
-    // Sync scale buttons in UI
-    const scaleButtons = document.querySelectorAll('.scale-btn');
-    scaleButtons.forEach(btn => {
-      if (btn.getAttribute('data-scale') === state.activeScale) {
-        btn.classList.add('active');
-      } else {
-        btn.classList.remove('active');
-      }
-    });
+    // Sync the time scale slider's position and label to the active scale
+    this.syncTimelineScaleSlider();
 
     // Sync mode buttons in UI
     const modeButtons = document.querySelectorAll('.mode-btn');
