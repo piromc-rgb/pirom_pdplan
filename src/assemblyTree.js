@@ -2284,6 +2284,20 @@ export class AssemblyTreeController {
     {
       const pdNodes = allNodes.filter(n => !n.isRawMat);
       this._legendNodes = pdNodes; // listed by double click on a legend row
+      // Assembly Level 0 = the PD viewed, 1 = child PDs in its BOM ... (a virtual root of the Priority view is not a level)
+      this._levelOffset = tree.isVirtual ? 1 : 0;
+      const perLevel = new Map();
+      pdNodes.forEach(n => {
+        const lv = Math.max(0, (n.depth || 0) - this._levelOffset);
+        if (!perLevel.has(lv)) perLevel.set(lv, new Set());
+        perLevel.get(lv).add(n.id);
+      });
+      const levelRows = document.getElementById('assembly-level-rows');
+      if (levelRows) {
+        levelRows.innerHTML = [...perLevel.keys()].sort((a, b) => a - b).map(lv =>
+          `<div style="display:flex;align-items:center;gap:8px;"><span style="min-width:52px;font-weight:800;">Level ${lv}</span><span style="min-width:40px;text-align:right;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;">${perLevel.get(lv).size}</span><span>PD</span></div>`
+        ).join('') + `<div style="display:flex;align-items:center;gap:8px;border-top:1px solid #cbd5e1;margin-top:2px;padding-top:3px;"><span style="min-width:52px;font-weight:800;">รวม</span><span style="min-width:40px;text-align:right;font-weight:800;color:#0f172a;">${new Set(pdNodes.map(n => n.id)).size}</span><span>PD (ไม่ซ้ำ)</span></div>`;
+      }
       const total = pdNodes.length;
       const counts = { done: 0, active: 0, released: 0, waiting: 0 };
       pdNodes.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });
@@ -2456,8 +2470,9 @@ export class AssemblyTreeController {
 
       // Assembly Level: 0 = the PD being viewed, 1 = child PDs in its drawing's BOM, 2 = their children, ... (a
       // standard part (10-digit code) belongs to its parent PD, so it carries no level of its own)
+      const lvl = Math.max(0, (node.depth || 0) - (this._levelOffset || 0));
       const levelBadgeHtml = (isRaw || node.isVirtual) ? '' : `
-        <span class="tree-level-badge" title="Assembly Level ${node.depth}" style="position: absolute; top: -9px; left: 8px; padding: 0 7px; height: 16px; line-height: 16px; border-radius: 8px; background: ${node.depth === 0 ? '#0f172a' : '#2563eb'}; color: #ffffff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact;">Level ${node.depth}</span>`;
+        <span class="tree-level-badge" title="Assembly Level ${lvl}" style="position: absolute; top: -9px; left: 8px; padding: 0 7px; height: 16px; line-height: 16px; border-radius: 8px; background: ${lvl === 0 ? '#0f172a' : '#2563eb'}; color: #ffffff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact;">Level ${lvl}</span>`;
 
       nodesHtml += `
         <div class="assembly-node-card ${blinkClass}" data-node-key="${node.nodeKey}" data-wo-id="${node.id}" data-is-raw="${isRaw}" data-parent-wo-id="${node.parentWoId || ''}" style="position: absolute; left: ${node.x}px; top: ${node.y}px; width: ${NODE_WIDTH}px; height: ${NODE_HEIGHT}px; background: ${bgGradient}; border: 2px solid ${borderColor}; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.15); cursor: pointer; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; user-select: none; transition: transform 0.2s, box-shadow 0.2s;" title="${isRaw ? `คลิกเพื่อดูรายการวัสดุและชิ้นส่วนประกอบ: ${node.partName}` : `คลิกเพื่อดูรายละเอียดขั้นตอนและแผนการผลิต: ${node.id}`}">
