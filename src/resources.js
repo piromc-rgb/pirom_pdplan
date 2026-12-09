@@ -916,9 +916,12 @@ export class ResourcesController {
     const kids = new Map();
     const link = (p, c) => { if (!p || !c || p === c || !all.has(p) || !all.has(c)) return; if (!kids.has(p)) kids.set(p, new Set()); kids.get(p).add(c); };
     all.forEach(id => { let i = id.indexOf('-'); while (i !== -1) { link(id.substring(0, i), id); i = id.indexOf('-', i + 1); } });
-    (st.assemblyLinks || []).forEach(l => link((l.to || '').split('-')[0], (l.from || '').split('-')[0]));
+    (st.assemblyLinks || []).forEach(l => {
+      const p = (l.to || '').split('-')[0], c = (l.from || '').split('-')[0];
+      if (!st.isStaleCandidateChild(p, c)) link(p, c);
+    });
     all.forEach(pid => {
-      ((st.planMaterials || {})[pid] || []).forEach(m => link(pid, (st.dwgToPdMap || {})[String(m.mat || '').trim()]?.pdId));
+      ((st.planMaterials || {})[pid] || []).forEach(m => link(pid, st.getChildPdIdForMat(String(m.mat || '').trim(), pid)));
     });
     const out = new Set();
     const stack = [...rootIds];

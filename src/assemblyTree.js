@@ -1169,6 +1169,7 @@ export class AssemblyTreeController {
     (this.state.assemblyLinks || []).forEach(link => {
       const fromWo = (link.from || '').split('-')[0];
       const toWo = (link.to || '').split('-')[0];
+      if (this.state.isStaleCandidateChild(toWo, fromWo)) return;
       addLink(toWo, fromWo);
     });
 
@@ -1380,7 +1381,7 @@ export class AssemblyTreeController {
       (this.state.assemblyLinks || []).forEach(link => {
         const fromWo = (link.from || '').split('-')[0];
         const toWo = (link.to || '').split('-')[0];
-        if (toWo === woId && fromWo && fromWo !== woId && !seenPds.has(fromWo)) {
+        if (toWo === woId && fromWo && fromWo !== woId && !seenPds.has(fromWo) && !this.state.isStaleCandidateChild(woId, fromWo)) {
           seenPds.add(fromWo);
           childPds.push({ pdId: fromWo, matCode: '', item: null });
         }

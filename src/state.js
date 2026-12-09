@@ -2329,7 +2329,7 @@ class CentralState {
           if (!matCode) return;
           if (matCode.length === 10 && /^\d+$/.test(matCode)) return;
 
-          let childWoId = this.dwgToPdMap?.[matCode]?.pdId;
+          let childWoId = this.getChildPdIdForMat(matCode, parentWoId);
           if (!childWoId && keyToWoIdMap.has(matCode)) childWoId = keyToWoIdMap.get(matCode);
           if (!childWoId && woJobsMap.has(matCode)) childWoId = matCode;
 
@@ -2355,6 +2355,8 @@ class CentralState {
     // Preserve existing custom links
     const existing = this.assemblyLinks || [];
     existing.forEach(l => {
+      // Drop links to an older PD of the same drawing that an earlier version of this method created
+      if (this.isStaleCandidateChild(this.parseStepId(l.to).woId, this.parseStepId(l.from).woId)) return;
       const k = `${l.from}->${l.to}`;
       if (!linkSet.has(k)) {
         linkSet.add(k);
@@ -2797,8 +2799,12 @@ class CentralState {
         if (!matCode) continue;
         if (matCode.length === 10 && /^\d+$/.test(matCode)) continue; // 10-digit raw material
 
-        const dwgPdId = this.dwgToPdMap?.[matCode]?.pdId;
-        if (dwgPdId) addChild(dwgPdId);
+        const dwgPdId = this.getChildPdIdForMat(matCode, curWoId);
+        if (dwgPdId) {
+          // The Status Overview knows this part: its PD is the child (not every older PD of the same drawing)
+          addChild(dwgPdId);
+          continue;
+        }
 
         const matchedWos = dwgToWoIds.get(matCode);
         if (matchedWos) {
@@ -2810,7 +2816,9 @@ class CentralState {
       // 2. From assemblyLinks (O(1) map lookup)
       const linkedChildren = parentToLinkedChildren.get(curWoId);
       if (linkedChildren) {
-        for (let i = 0; i < linkedChildren.length; i++) addChild(linkedChildren[i]);
+        for (let i = 0; i < linkedChildren.length; i++) {
+          if (!this.isStaleCandidateChild(curWoId, linkedChildren[i])) addChild(linkedChildren[i]);
+        }
       }
 
       // 3. Direct woId dash-suffix children (O(1) map lookup)
@@ -3848,6 +3856,23 @@ class CentralState {
   // the same pick as the PD detail window: the closest PD numbered after the parent.
   getChildPdIdForMat(matCode, parentPdId) {
     return this._pickChildCandidate(this.dwgToPdMap ? this.dwgToPdMap[matCode] : null, parentPdId)?.pdId;
+  }
+
+  // True when `childPdId` is another PD of a drawing that `parentPdId` uses as a part, but not the one
+  // getChildPdIdForMat picks (e.g. an older job of the same part). Links to it are stale.
+  isStaleCandidateChild(parentPdId, childPdId) {
+    const mats = this.planMaterials?.[parentPdId];
+    if (!Array.isArray(mats) || !childPdId) return false;
+    let stale = false;
+    for (const m of mats) {
+      const code = String(m.mat || '').trim();
+      const e = code && this.dwgToPdMap ? this.dwgToPdMap[code] : null;
+      if (!e || !Array.isArray(e.candidates) || e.candidates.length < 2) continue;
+      if (![e, ...e.candidates].some(c => c && c.pdId === childPdId)) continue;
+      if (this.getChildPdIdForMat(code, parentPdId) === childPdId) return false;
+      stale = true;
+    }
+    return stale;
   }
 
   // Dwg-map entry of one specific PD (its own Order Status / operations) when the drawing has several PDs
