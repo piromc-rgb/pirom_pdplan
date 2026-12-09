@@ -2306,7 +2306,8 @@ export class AssemblyTreeController {
       uniquePds.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });
       document.querySelectorAll('.assembly-legend-pct').forEach(el => {
         const c = counts[el.dataset.status] || 0;
-        el.textContent = total > 0 ? `${(c / total * 100).toFixed(1)}%` : '-';
+        el.style.minWidth = '104px';
+        el.textContent = total > 0 ? `${(c / total * 100).toFixed(1)}% (${c} PD)` : '-';
         el.title = `${c} จาก ${total} PD`;
       });
     }
