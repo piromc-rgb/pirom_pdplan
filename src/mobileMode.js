@@ -88,6 +88,53 @@ export class MobileModeController {
     if (ok) line.textContent = `ข้อมูลแผน ณ ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   }
 
+  // Sends the plan to the Cloud and keeps the result for the Terminal's Save bar. Until it succeeds the change
+  // counts as unsaved, so the background reload of a newer Cloud plan does not wipe it.
+  async commitPlan() {
+    const s = this.state;
+    const sync = s.storageSync;
+    if (!sync || typeof sync.pushToCloud !== 'function') { s.savePlanToFile?.(true); return; }
+    const run = (this._saveRun || 0) + 1;
+    this._saveRun = run;
+    sync.hasUnsavedChanges = true;
+    this._saveState = 'saving';
+    this.updateSaveBar();
+    let result = 'saved';
+    try {
+      if ((await sync.pushToCloud(s.buildPlanPayload(false), true, false, true)) === false) result = 'declined';
+    } catch (e) {
+      console.warn('Mobile plan save failed:', e);
+      result = 'failed';
+    }
+    if (run !== this._saveRun) return; // a newer save reports instead
+    this._saveState = result;
+    this._savedAt = new Date();
+    this.updateSaveBar();
+    this.updateStamp();
+    if (result === 'failed') this.showStepToast('⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ กด Save อีกครั้ง');
+  }
+
+  updateSaveBar() {
+    const btn = this.el.querySelector('#mm-tq-save');
+    const note = this.el.querySelector('#mm-tq-save-note');
+    if (!btn || !note) return;
+    const t = this._savedAt ? `${pad2(this._savedAt.getHours())}:${pad2(this._savedAt.getMinutes())}` : '';
+    const unsaved = Boolean(this.state.storageSync && this.state.storageSync.hasUnsavedChanges);
+    const view = {
+      saving: ['⏳ กำลังบันทึก...', '#e2e8f0', '#475569', ''],
+      saved: ['💾 Save ขึ้น Cloud', '#2563eb', '#fff', `✓ บันทึกขึ้น Cloud แล้ว ${t}`],
+      failed: ['💾 Save ขึ้น Cloud (ยังไม่สำเร็จ)', '#dc2626', '#fff', '⚠️ ส่งไม่ถึง Cloud ตรวจสัญญาณแล้วกด Save อีกครั้ง'],
+      declined: ['💾 Save ขึ้น Cloud', '#2563eb', '#fff', '⚠️ ไม่ได้บันทึก: มีแผนใหม่กว่าจากเครื่องอื่น'],
+      idle: ['💾 Save ขึ้น Cloud', unsaved ? '#d97706' : '#2563eb', '#fff', unsaved ? '⚠️ มีการแก้ไขที่ยังไม่บันทึก' : '']
+    }[this._saveState || 'idle'];
+    btn.textContent = view[0];
+    btn.style.background = view[1];
+    btn.style.color = view[2];
+    btn.disabled = this._saveState === 'saving';
+    note.textContent = view[3];
+    note.style.color = this._saveState === 'saved' ? '#15803d' : '#b91c1c';
+  }
+
   // Refresh button: read Plan.json and the Status Overview again without leaving the current screen
   async refreshData() {
     const sync = this.state.storageSync;
@@ -215,9 +262,13 @@ export class MobileModeController {
         <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">1. Select Station</div>
         <select id="mm-tq-station" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;">${options}</select>
       </div>
+      <button type="button" id="mm-tq-save" style="width:100%;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:700;"></button>
+      <div id="mm-tq-save-note" style="font-size:11.5px;text-align:center;margin:4px 0 10px;"></div>
       <div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">Active Queue (Current Schedule)</div>
       ${cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานในคิวของสถานีนี้</div>'}
     `;
+    this.body.querySelector('#mm-tq-save')?.addEventListener('click', () => this.commitPlan());
+    this.updateSaveBar();
     const sel = this.body.querySelector('#mm-tq-station');
     if (sel) sel.addEventListener('change', (e) => { s.setKioskMachine(e.target.value); this.render(true); });
     this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', (e) => {
@@ -278,7 +329,7 @@ export class MobileModeController {
       const newOrder = [...others.slice(0, idx), jobId, ...others.slice(idx)];
       const moved = s.reorderMachineQueue(machine, newOrder);
       if (moved) {
-        if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+        this.commitPlan();
         this.showStepToast(`🔀 ย้ายไปคิวที่ ${pos} แล้ว`);
       } else {
         this.showStepToast(`ℹ️ อยู่คิวที่ ${pos} อยู่แล้ว`);
@@ -336,7 +387,7 @@ export class MobileModeController {
     `;
     const act = (status, reason) => {
       s.updateJobStatus(job.id, status, reason);
-      if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+      this.commitPlan();
       this.showStepToast(`✓ ${status}`);
       this.render(false);
     };
@@ -373,7 +424,7 @@ export class MobileModeController {
       const reason = box.querySelector('#mm-tp-reason').value;
       const s = this.state;
       s.updateJobStatus(jobId, 'Paused', reason);
-      if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+      this.commitPlan();
       close();
       this.showStepToast('⏸️ บันทึกการหยุดงานแล้ว');
       this.render(false);
