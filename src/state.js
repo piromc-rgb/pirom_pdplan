@@ -2009,6 +2009,7 @@ class CentralState {
         this.nests[job.id].status = newStatus;
       }
 
+      this.bringRunningJobsToFront();
       this.notify();
     }
   }
@@ -3065,6 +3066,42 @@ class CentralState {
     this.applyManualOpStatusToMap(this._pdOpStatusMap);
     this._syncImportedStatusToJobs();
     this.applyManualOpStatusToJobs();
+    this.bringRunningJobsToFront();
+  }
+
+  // A job being worked on (status Running or Setup - the "Running" badge) heads its Work Center's queue: it takes
+  // the queue's earliest start and the jobs that were ahead of it move later by its duration; jobs behind it stay.
+  // On a Work Center that runs several jobs at once (capacity > 1) nothing else moves. A queue where this would move a
+  // locked job is left alone. Returns the number of Work Centers re-ordered.
+  bringRunningJobsToFront() {
+    const queues = new Map();
+    (this.scheduledJobs || []).forEach(j => {
+      if (j.status === 'Completed' || !j.machine || !Number.isFinite(j.startHour)) return;
+      if (!queues.has(j.machine)) queues.set(j.machine, []);
+      queues.get(j.machine).push(j);
+    });
+    const isRunning = (j) => j.status === 'Running' || j.status === 'Setup';
+    let changed = 0;
+    queues.forEach((queue, machine) => {
+      queue.sort((a, b) => a.startHour - b.startHour);
+      const running = queue.filter(isRunning);
+      if (running.length === 0 || running.every((j, i) => queue[i] === j)) return;
+      const first = queue[0].startHour;
+      const moves = [];
+      if ((this.workCenters?.[machine]?.capacity || 1) > 1) {
+        running.forEach((j, i) => moves.push([j, first - (running.length - i) * 0.001]));
+      } else {
+        let cursor = first;
+        running.forEach(j => { moves.push([j, cursor]); cursor += j.estHours || 0; });
+        const shift = cursor - first;
+        const lastRunning = queue.indexOf(running[running.length - 1]);
+        queue.slice(0, lastRunning).filter(j => !isRunning(j)).forEach(j => moves.push([j, j.startHour + shift]));
+      }
+      if (moves.some(([j]) => this.isJobLocked(j))) return;
+      moves.forEach(([j, start]) => { j.startHour = start; });
+      changed++;
+    });
+    return changed;
   }
 
   _syncImportedStatusToJobs() {

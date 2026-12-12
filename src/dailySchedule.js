@@ -66,6 +66,12 @@ export class DailyScheduleController {
       this.btnExportExcel.addEventListener('click', () => this.exportAllWorkCentersExcel());
     }
 
+    this.btnSave = document.getElementById('btn-daily-save');
+    this.btnSave?.addEventListener('click', async () => {
+      await this.state.storageSync?.saveTempToCloud();
+      this.updateSaveButton();
+    });
+
     if (this.viewModeSelect) {
       this.viewModeSelect.addEventListener('change', () => {
         this.render();
@@ -288,6 +294,9 @@ export class DailyScheduleController {
     const targetJobs = this.getJobsForMachineInPeriod(this.selectedMachine, viewMode);
 
     this.timelineContainer.innerHTML = '';
+    this.updateSaveButton();
+    const reorderable = this.canReorder();
+    const queue = reorderable ? this.getMachineQueue() : [];
 
     if (targetJobs.length === 0) {
       this.emptyMsg.classList.remove('hidden');
@@ -423,6 +432,10 @@ export class DailyScheduleController {
       const statusCol = DSC_STATUS_COLORS[statusTag] || DSC_STATUS_COLORS.Scheduled;
       const statusChip = `<span style="position: absolute; right: 10px; bottom: 8px; font-size: 9px; padding: 2px 6px; border-radius: 4px; font-weight: 700; background: ${statusCol.bg}; color: ${statusCol.fg};">${statusTag}</span>`;
 
+      const queuePos = queue.indexOf(job);
+      const queueHtml = !reorderable || queuePos < 0 ? '' : `<span class="dsc-queue" title="ลากการ์ด หรือเลือกเลข เพื่อย้ายลำดับการผลิต" style="display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 10.5px; color: var(--text-secondary);">☰ คิว
+            <select class="dsc-queue-pos" ${this.isBusy(job) ? 'disabled' : ''} style="background: var(--bg-darkest); border: 1px solid var(--border-glass); color: var(--text-primary); font-size: 11px; font-weight: 700; padding: 1px 4px; border-radius: 4px;">${queue.map((q, i) => `<option value="${i}"${i === queuePos ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></span>`;
+
       const card = document.createElement('div');
       card.className = 'daily-job-card';
       card.title = 'ดับเบิลคลิกเพื่อแก้ไข Production Order นี้';
@@ -446,6 +459,7 @@ export class DailyScheduleController {
           ${datePrefix}
           <span style="font-size: 9.5px; color: var(--text-secondary); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">ช่วงเวลาทำงาน</span>
           <strong style="font-size: 14px; color: var(--text-primary); margin-top: 4px;">${timeStartStr} - ${timeEndStr}${otSuffix}</strong>
+          ${queueHtml}
           <span style="font-size: 10.5px; color: var(--text-secondary); margin-top: 3px;">Duration: <strong>${job.estHours.toFixed(2)}h</strong></span>
         </div>
 
@@ -474,6 +488,32 @@ export class DailyScheduleController {
         ${statusChip}
       `;
 
+      if (reorderable && queuePos >= 0) {
+        const select = card.querySelector('.dsc-queue-pos');
+        select?.addEventListener('change', () => this.moveInQueue(job.id, Number(select.value)));
+        card.querySelector('.dsc-queue')?.addEventListener('dblclick', (e) => e.stopPropagation());
+        card.draggable = !this.isBusy(job);
+        card.addEventListener('dragstart', (e) => {
+          this._dragId = job.id;
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', job.id);
+          card.style.opacity = '0.45';
+        });
+        card.addEventListener('dragend', () => { this._dragId = null; card.style.opacity = ''; });
+        card.addEventListener('dragover', (e) => {
+          if (!this._dragId || this._dragId === job.id) return;
+          e.preventDefault();
+          card.style.outline = '2px dashed #3b9ae1';
+        });
+        card.addEventListener('dragleave', () => { card.style.outline = ''; });
+        card.addEventListener('drop', (e) => {
+          e.preventDefault();
+          card.style.outline = '';
+          // Takes the place of the card it is dropped on
+          if (this._dragId && this._dragId !== job.id) this.moveInQueue(this._dragId, queuePos);
+        });
+      }
+
       card.addEventListener('dblclick', (e) => {
         const currentMachine = this.selectedMachine;
         const currentDate = new Date(this.selectedDate);
@@ -492,6 +532,58 @@ export class DailyScheduleController {
 
       this.timelineContainer.appendChild(card);
     });
+  }
+
+  // Manual re-ordering is for EDIT mode only
+  canReorder() {
+    return this.state.storageSync?.getUserMode?.() === 'plan';
+  }
+
+  // The whole queue of the Work Center, whatever period the popup shows: positions are counted in it
+  getMachineQueue() {
+    return this.state.scheduledJobs
+      .filter(j => j.machine === this.selectedMachine && j.status !== 'Completed')
+      .sort((a, b) => a.startHour - b.startHour);
+  }
+
+  // Moves a job to another place (0-based) in the queue, same re-packing as Mobile Mode. Running / Setup jobs keep
+  // the head of the queue.
+  moveInQueue(jobId, toIndex) {
+    if (!this.canReorder()) return;
+    const queue = this.getMachineQueue();
+    const job = queue.find(j => j.id === jobId);
+    if (!job || this.isBusy(job)) return this.render();
+    const others = queue.filter(j => j !== job);
+    const busy = others.filter(j => this.isBusy(j)).length;
+    const idx = Math.min(Math.max(toIndex, busy), others.length);
+    const order = [...others.slice(0, idx), job, ...others.slice(idx)];
+    let cursor = Math.min(...order.map(j => j.startHour));
+    const locked = order.some(j => {
+      const start = cursor;
+      cursor += j.estHours || 0;
+      return Math.abs(start - j.startHour) > 1e-6 && this.state.isJobLocked(j);
+    });
+    if (locked) {
+      this.state.storageSync?.showToast('🔒 ย้ายไม่ได้: ต้องเลื่อนงานของ Project ที่ล็อกไว้', 'error');
+    } else if (this.state.reorderMachineQueue(this.selectedMachine, order.map(j => j.id))) {
+      this.state.savePlanToFile(); // EDIT mode keeps it in the Temp copy until Save
+    }
+    this.render();
+    this.updateSaveButton();
+  }
+
+  isBusy(job) {
+    return job.status === 'Running' || job.status === 'Setup';
+  }
+
+  updateSaveButton() {
+    if (!this.btnSave) return;
+    const sync = this.state.storageSync;
+    this.btnSave.style.display = this.canReorder() ? '' : 'none';
+    const dirty = Boolean(sync?.hasUnsavedChanges);
+    this.btnSave.textContent = dirty ? '💾 Save*' : '💾 Save';
+    this.btnSave.style.background = dirty ? '#d97706' : 'var(--bg-darkest)';
+    this.btnSave.style.color = dirty ? '#fff' : 'var(--text-primary)';
   }
 
   // Jobs of one machine (not yet Completed) inside the period selected in the modal (all / day / week / month)
