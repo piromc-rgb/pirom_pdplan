@@ -58,8 +58,10 @@ export class MobileModeController {
         <button type="button" id="mm-back" style="border:none;background:rgba(255,255,255,0.15);color:#fff;font-size:18px;width:36px;height:36px;border-radius:8px;">‹</button>
         <div id="mm-title" style="flex:1;min-width:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
         <button type="button" id="mm-search" title="ค้นหา PD / สแกน QR Code" style="border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button>
+        <button type="button" id="mm-refresh" title="ดึงข้อมูลล่าสุด" aria-label="ดึงข้อมูลล่าสุด" style="border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;font-size:18px;line-height:1;">⟳</button>
         <button type="button" id="mm-exit" style="border:none;background:rgba(255,255,255,0.15);color:#fff;font-size:12px;font-weight:700;padding:0 10px;height:36px;border-radius:8px;">✕ ออก</button>
       </div>
+      <div id="mm-stamp" style="flex:0 0 auto;display:none;padding:3px 12px;background:#e2e8f0;color:#475569;font-size:11px;text-align:right;"></div>
       <div id="mm-body" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 24px;"></div>`;
     document.body.appendChild(el);
     // The desktop layout is wider than a phone and would stretch the viewport: hide it while Mobile Mode is on
@@ -73,6 +75,41 @@ export class MobileModeController {
     this.backBtn.addEventListener('click', () => this.back());
     el.querySelector('#mm-exit').addEventListener('click', () => this.exit());
     el.querySelector('#mm-search').addEventListener('click', () => this.openSearch());
+    el.querySelector('#mm-refresh').addEventListener('click', () => this.refreshData());
+  }
+
+  // "ข้อมูลแผน ณ ..." line: when the plan on screen was last read from the Cloud
+  updateStamp() {
+    const line = this.el.querySelector('#mm-stamp');
+    const at = this.state.storageSync && this.state.storageSync.lastSyncTime;
+    const d = at ? new Date(at) : null;
+    const ok = d && !isNaN(d.getTime());
+    line.style.display = ok ? 'block' : 'none';
+    if (ok) line.textContent = `ข้อมูลแผน ณ ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  // Refresh button: read Plan.json and the Status Overview again without leaving the current screen
+  async refreshData() {
+    const sync = this.state.storageSync;
+    if (!sync || this._refreshing) return;
+    if (sync.hasUnsavedChanges && !window.confirm('มีการแก้ไขที่ยังไม่ Save ถ้าดึงข้อมูลใหม่ การแก้ไขนี้จะหาย ต้องการดึงต่อไหม?')) return;
+    const btn = this.el.querySelector('#mm-refresh');
+    this._refreshing = true;
+    btn.disabled = true;
+    btn.textContent = '⏳';
+    try {
+      const ok = await sync.pullFromCloud(false, { auto: true });
+      if (ok && typeof sync.checkStatusOverviewUpdate === 'function') await sync.checkStatusOverviewUpdate();
+      this.render();
+      this.showStepToast(ok ? '✓ ดึงข้อมูลล่าสุดแล้ว' : '⚠️ ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง');
+    } catch (e) {
+      console.warn('Mobile refresh failed:', e);
+      this.showStepToast('⚠️ ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง');
+    } finally {
+      this._refreshing = false;
+      btn.disabled = false;
+      btn.textContent = '⟳';
+    }
   }
 
   enter() {
@@ -99,6 +136,7 @@ export class MobileModeController {
   back() { if (this.stack.length > 1) { this.stack.pop(); this.render(true); } }
 
   render(resetScroll = false) {
+    this.updateStamp();
     const cur = this.stack[this.stack.length - 1];
     this.backBtn.style.visibility = this.stack.length > 1 ? 'visible' : 'hidden';
     const scroll = this.body.scrollTop;
@@ -805,12 +843,13 @@ export class MobileModeController {
 
     const job = (s.scheduledJobs || []).find(j => (j.woId || j.id) === pdId && j.stepNum === stepNum);
     if (job) {
+      if (job.machine !== newMachine) job.manualMachine = true;
       job.machine = newMachine;
       job.originalMachine = newMachine;
     } else {
       const wo = (s.workOrders || []).find(w => w.id === pdId);
       const step = wo && wo.steps && wo.steps.find(st => st.stepNum === stepNum);
-      if (step) step.machine = newMachine;
+      if (step && step.machine !== newMachine) { step.machine = newMachine; step.manualMachine = true; }
     }
     // Saving only a machine change must not pin the status by hand
     const jobDone = Boolean(job && job.status === 'Completed');

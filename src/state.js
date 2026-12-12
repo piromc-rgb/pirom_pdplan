@@ -1873,6 +1873,8 @@ class CentralState {
         existingJob.stepNum = sNum;
         existingJob.stepName = name;
         existingJob.name = name;
+        // Chosen by hand in the PD window (now or by an earlier Board move): the Status Overview must not take it back
+        if (existingJob.machine !== machine || (existingJob.originalMachine && existingJob.originalMachine !== existingJob.machine)) existingJob.manualMachine = true;
         existingJob.machine = machine;
         existingJob.originalMachine = machine;
         existingJob.setupMinutes = setupMinutes;
@@ -1885,7 +1887,9 @@ class CentralState {
         const prevBacklogStep = backlogWO?.steps?.find(bs => bs.id === stepId || bs.stepNum === sNum);
         const resolvedOpStatus = step.opStatus || prevBacklogStep?.opStatus || this.getStepOverviewStatus(woId, sNum, machine, dwgNo);
         // Step is in backlog
+        const prevStep = backlogWO && (backlogWO.steps || []).find(x => x.id === stepId || Number(x.stepNum) === sNum);
         newBacklogSteps.push({
+          ...(prevStep && (prevStep.manualMachine || prevStep.machine !== machine) ? { manualMachine: true } : {}),
           id: stepId,
           stepNum: sNum,
           name: name,
@@ -3015,7 +3019,49 @@ class CentralState {
     };
   }
 
+  // Work Center of every Operation not yet Completed follows the Status Overview (Data sheet), with its setup /
+  // cycle time. A Work Center chosen by hand is kept: a job moved on the Board (machine differs from its
+  // originalMachine) or edited in the PD window / terminal (manualMachine). Priority is NOT taken from this file -
+  // it is managed in the app ("Priority ตาม Summary" and manual changes). Returns the number of steps changed.
+  applyOverviewRouting() {
+    const map = this.dwgToPdMap;
+    if (!map) return 0;
+    const routing = new Map();
+    Object.values(map).forEach(entry => {
+      (entry && entry.candidates ? entry.candidates : [entry]).forEach(e => {
+        if (e && e.pdId && Array.isArray(e.operations) && !routing.has(e.pdId)) routing.set(e.pdId, e.operations);
+      });
+    });
+    const done = (v) => /^(completed|complete|closed)$/i.test(String(v || '').trim());
+    let changed = 0;
+    const apply = (pdId, step, target, qty, isJob) => {
+      const op = (routing.get(pdId) || []).find(o => Number(o.stepNum) === Number(step.stepNum));
+      const wc = String((op && op.machine) || '').trim();
+      if (!wc || !this.workCenters[wc] || wc === step.machine) return;
+      if (step.manualMachine || done(op.status) || done(step.status) || done(step.opStatus)) return;
+      if ((this.completedOpHistory?.[pdId] || {})[step.stepNum]) return;
+      if (isJob && (step.status === 'Running' || step.status === 'Setup' || (step.originalMachine && step.originalMachine !== step.machine))) return;
+      const oldMachine = step.machine;
+      target.machine = wc;
+      if (isJob) target.originalMachine = wc;
+      if (target.altCandidates && target.altCandidates.length === 1 && target.altCandidates[0] === oldMachine) target.altCandidates = [wc];
+      if (op.name) { if (isJob) { target.stepName = op.name; if (target.name !== undefined) target.name = op.name; } else target.name = op.name; }
+      if (Number(op.cycleMinutes) > 0) {
+        const setup = Number(op.setupMinutes) >= 0 ? Number(op.setupMinutes) : 0;
+        target.setupMinutes = setup;
+        target.cycleMinutes = Number(op.cycleMinutes);
+        const hours = (setup + (Number(qty) || 1) * target.cycleMinutes) / 60 / (this.workCenters[wc].capacity || 1);
+        target.estHours = parseFloat(hours.toFixed(2)) || 0.1;
+      }
+      changed++;
+    };
+    (this.scheduledJobs || []).forEach(j => apply(j.woId || j.id, j, j, j.qty, true));
+    (this.workOrders || []).forEach(wo => (wo.steps || []).forEach(s => apply(wo.id, s, s, s.qty !== undefined ? s.qty : wo.qty, false)));
+    return changed;
+  }
+
   syncOverviewStatusToJobs() {
+    this.applyOverviewRouting();
     this.applyManualOpStatusToMap(this._pdOpStatusMap);
     this._syncImportedStatusToJobs();
     this.applyManualOpStatusToJobs();
