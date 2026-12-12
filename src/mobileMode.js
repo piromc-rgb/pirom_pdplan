@@ -59,6 +59,7 @@ export class MobileModeController {
         <div id="mm-title" style="flex:1;min-width:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
         <button type="button" id="mm-search" title="ค้นหา PD / สแกน QR Code" style="border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button>
         <button type="button" id="mm-refresh" title="ดึงข้อมูลล่าสุด" aria-label="ดึงข้อมูลล่าสุด" style="border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;font-size:18px;line-height:1;">⟳</button>
+        <button type="button" id="mm-save" title="Save ขึ้น Cloud" aria-label="Save ขึ้น Cloud" style="display:none;border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;font-size:18px;line-height:1;">💾</button>
         <button type="button" id="mm-exit" style="border:none;background:rgba(255,255,255,0.15);color:#fff;font-size:12px;font-weight:700;padding:0 10px;height:36px;border-radius:8px;">✕ ออก</button>
       </div>
       <div id="mm-stamp" style="flex:0 0 auto;display:none;padding:3px 12px;background:#e2e8f0;color:#475569;font-size:11px;text-align:right;"></div>
@@ -76,6 +77,7 @@ export class MobileModeController {
     el.querySelector('#mm-exit').addEventListener('click', () => this.exit());
     el.querySelector('#mm-search').addEventListener('click', () => this.openSearch());
     el.querySelector('#mm-refresh').addEventListener('click', () => this.refreshData());
+    el.querySelector('#mm-save').addEventListener('click', () => this.commitPlan());
   }
 
   // "ข้อมูลแผน ณ ..." line: when the plan on screen was last read from the Cloud
@@ -84,8 +86,10 @@ export class MobileModeController {
     const at = this.state.storageSync && this.state.storageSync.lastSyncTime;
     const d = at ? new Date(at) : null;
     const ok = d && !isNaN(d.getTime());
-    line.style.display = ok ? 'block' : 'none';
-    if (ok) line.textContent = `ข้อมูลแผน ณ ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const data = ok ? `ข้อมูลแผน ณ ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : '';
+    const text = [this.saveNote(), data].filter(Boolean).join(' · ');
+    line.style.display = text ? 'block' : 'none';
+    line.textContent = text;
   }
 
   // Sends the plan to the Cloud and keeps the result for the Terminal's Save bar. Until it succeeds the change
@@ -110,29 +114,38 @@ export class MobileModeController {
     this._saveState = result;
     this._savedAt = new Date();
     this.updateSaveBar();
-    this.updateStamp();
     if (result === 'failed') this.showStepToast('⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ กด Save อีกครั้ง');
   }
 
+  // Work Center Terminal screens show 💾 where the other screens show "✕ ออก"; its colour and the line under the
+  // header tell whether the last change reached the Cloud
   updateSaveBar() {
-    const btn = this.el.querySelector('#mm-tq-save');
-    const note = this.el.querySelector('#mm-tq-save-note');
-    if (!btn || !note) return;
-    const t = this._savedAt ? `${pad2(this._savedAt.getHours())}:${pad2(this._savedAt.getMinutes())}` : '';
+    const btn = this.el.querySelector('#mm-save');
+    const exit = this.el.querySelector('#mm-exit');
+    if (!btn || !exit) return;
+    const cur = this.stack && this.stack[this.stack.length - 1];
+    const onTerminal = Boolean(cur && (cur.screen === 'terminal' || cur.screen === 'terminal-job'));
+    btn.style.display = onTerminal ? '' : 'none';
+    exit.style.display = onTerminal ? 'none' : '';
     const unsaved = Boolean(this.state.storageSync && this.state.storageSync.hasUnsavedChanges);
-    const view = {
-      saving: ['⏳ กำลังบันทึก...', '#e2e8f0', '#475569', ''],
-      saved: ['💾 Save ขึ้น Cloud', '#2563eb', '#fff', `✓ บันทึกขึ้น Cloud แล้ว ${t}`],
-      failed: ['💾 Save ขึ้น Cloud (ยังไม่สำเร็จ)', '#dc2626', '#fff', '⚠️ ส่งไม่ถึง Cloud ตรวจสัญญาณแล้วกด Save อีกครั้ง'],
-      declined: ['💾 Save ขึ้น Cloud', '#2563eb', '#fff', '⚠️ ไม่ได้บันทึก: มีแผนใหม่กว่าจากเครื่องอื่น'],
-      idle: ['💾 Save ขึ้น Cloud', unsaved ? '#d97706' : '#2563eb', '#fff', unsaved ? '⚠️ มีการแก้ไขที่ยังไม่บันทึก' : '']
-    }[this._saveState || 'idle'];
-    btn.textContent = view[0];
-    btn.style.background = view[1];
-    btn.style.color = view[2];
-    btn.disabled = this._saveState === 'saving';
-    note.textContent = view[3];
-    note.style.color = this._saveState === 'saved' ? '#15803d' : '#b91c1c';
+    const state = this._saveState || (unsaved ? 'unsaved' : 'idle');
+    btn.textContent = state === 'saving' ? '⏳' : '💾';
+    btn.disabled = state === 'saving';
+    btn.style.background = { failed: '#dc2626', declined: '#d97706', unsaved: '#d97706', saved: '#16a34a' }[state] || 'rgba(255,255,255,0.15)';
+    this.updateStamp();
+  }
+
+  // Text about the last save, for the line under the header (Terminal screens only)
+  saveNote() {
+    const cur = this.stack && this.stack[this.stack.length - 1];
+    if (!cur || (cur.screen !== 'terminal' && cur.screen !== 'terminal-job')) return '';
+    const t = this._savedAt ? `${pad2(this._savedAt.getHours())}:${pad2(this._savedAt.getMinutes())}` : '';
+    return {
+      saving: '⏳ กำลังบันทึก...',
+      saved: `✓ บันทึกขึ้น Cloud แล้ว ${t}`,
+      failed: '⚠️ ส่งไม่ถึง Cloud กด 💾 อีกครั้ง',
+      declined: '⚠️ ไม่ได้บันทึก: มีแผนใหม่กว่าจากเครื่องอื่น'
+    }[this._saveState] || (this.state.storageSync && this.state.storageSync.hasUnsavedChanges ? '⚠️ ยังไม่บันทึก' : '');
   }
 
   // Refresh button: read Plan.json and the Status Overview again without leaving the current screen
@@ -183,7 +196,7 @@ export class MobileModeController {
   back() { if (this.stack.length > 1) { this.stack.pop(); this.render(true); } }
 
   render(resetScroll = false) {
-    this.updateStamp();
+    this.updateSaveBar();
     const cur = this.stack[this.stack.length - 1];
     this.backBtn.style.visibility = this.stack.length > 1 ? 'visible' : 'hidden';
     const scroll = this.body.scrollTop;
@@ -212,7 +225,7 @@ export class MobileModeController {
       </div>
       <div class="mm-mode-btn" data-mode="terminal" style="background:#fff;border-radius:14px;padding:22px 16px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
         <div style="font-size:30px;">🖥️</div>
-        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Work Center Terminal</div>
+        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Terminal</div>
         <div style="font-size:12.5px;color:#64748b;margin-top:4px;">เลือกสถานี ดู Active Queue และบันทึกเวลาเริ่ม/หยุด/จบงาน</div>
       </div>
     `;
@@ -231,7 +244,7 @@ export class MobileModeController {
 
   renderTerminal(cur = {}) {
     const s = this.state;
-    this.title.textContent = 'Work Center Terminal';
+    this.title.textContent = 'Terminal';
     const highlightId = cur.highlightJobId;
     const machines = this.getTerminalMachines();
     if (machines.length && !machines.includes(s.kioskMachine)) s.kioskMachine = machines[0];
@@ -262,13 +275,9 @@ export class MobileModeController {
         <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">1. Select Station</div>
         <select id="mm-tq-station" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;">${options}</select>
       </div>
-      <button type="button" id="mm-tq-save" style="width:100%;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:700;"></button>
-      <div id="mm-tq-save-note" style="font-size:11.5px;text-align:center;margin:4px 0 10px;"></div>
       <div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">Active Queue (Current Schedule)</div>
       ${cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานในคิวของสถานีนี้</div>'}
     `;
-    this.body.querySelector('#mm-tq-save')?.addEventListener('click', () => this.commitPlan());
-    this.updateSaveBar();
     const sel = this.body.querySelector('#mm-tq-station');
     if (sel) sel.addEventListener('change', (e) => { s.setKioskMachine(e.target.value); this.render(true); });
     this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', (e) => {
