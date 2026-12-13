@@ -591,8 +591,8 @@ export class MobileModeController {
       const wc = s.workCenters[m] || {};
       const hpd = wc.workHoursPerDay !== undefined ? wc.workHoursPerDay : 8;
       const util = s.getMachineOEE(m).util || 0;
-      // Same as the Gantt row labels: yellow 0-50%, green 50-75%, red from 75% up
-      const color = 'linear-gradient(to right, #facc15 0 50%, #16a34a 50% 75%, #dc2626 75% 100%)';
+      // Same as the Gantt row labels, 25% each: yellow, green, light red, dark red
+      const color = 'linear-gradient(to right, #facc15 0 25%, #16a34a 25% 50%, #f87171 50% 75%, #991b1b 75% 100%)';
       return `<div class="mm-wc" data-m="${esc(m)}" style="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
           <span style="font-size:15px;font-weight:700;">${esc(s.getMachineDisplayName(m))}</span>

@@ -1747,8 +1747,8 @@ export class GanttController {
 
       order.forEach(machineName => {
         const oeeData = this.state.getMachineOEE(machineName);
-        // Load bar zones along the track: yellow 0-50%, green 50-75%, red from 75% up
-        const barColor = 'linear-gradient(to right, #facc15 0 50%, var(--accent-green) 50% 75%, var(--accent-red) 75% 100%)';
+        // Load bar zones along the track, 25% each: yellow, green, light red, dark red
+        const barColor = 'linear-gradient(to right, #facc15 0 25%, #16a34a 25% 50%, #f87171 50% 75%, #991b1b 75% 100%)';
         const wcObj = this.state.workCenters[machineName];
         const workHours = (wcObj && wcObj.workHoursPerDay !== undefined) ? wcObj.workHoursPerDay : 8;
 
