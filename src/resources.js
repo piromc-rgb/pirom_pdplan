@@ -2571,21 +2571,127 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       });
 
       item.addEventListener('dblclick', () => {
-        if (this.state.dailyScheduleController) {
-          const machineJobs = this.state.scheduledJobs.filter(j => j.machine === machine);
-          let initialDate = null;
-          if (machineJobs.length > 0) {
-            machineJobs.sort((a, b) => a.startHour - b.startHour);
-            initialDate = this.state.workingHourToDate(machineJobs[0].startHour);
-          } else {
-            initialDate = this.state.getBaseDate();
-          }
-          this.state.dailyScheduleController.open(machine, initialDate);
-        }
+        this.showSetupRunReport(machine);
       });
       
       this.oeeList.appendChild(item);
     });
+  }
+
+  // Per-PD Setup/Run actual-vs-planned detail for one Work Center (double click a row in
+  // "Work Center Load & OEE"). Same Completed-jobs-with-actual-timestamps filter as
+  // getMachineSetupRunPerformance(), so the rows here explain that aggregate %Setup/%Run.
+  showSetupRunReport(machine) {
+    const old = document.getElementById('setup-run-report-popup');
+    if (old) old.remove();
+
+    const jobs = this.state.scheduledJobs
+      .filter(j => j.machine === machine && j.status === 'Completed' && j.actualSetupStartAt && j.actualRunStartAt && j.actualCompletedAt)
+      .sort((a, b) => b.actualCompletedAt - a.actualCompletedAt);
+
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const fmtMin = (m) => m === null ? '–' : m.toFixed(1);
+    const perfColor = (pct) => pct === null ? '#64748b' : pct >= 100 ? '#16a34a' : pct >= 80 ? '#d97706' : '#dc2626';
+    const perfText = (pct) => pct === null ? '–' : `${pct}%`;
+
+    const rows = jobs.map(job => {
+      const setupStdMin = job.setupMinutes || 0;
+      const setupRealMin = (job.actualRunStartAt - job.actualSetupStartAt) / 60000;
+      const setupPct = setupStdMin > 0 && setupRealMin > 0 ? Math.round((setupStdMin / setupRealMin) * 100) : null;
+      const runStdMin = (job.cycleMinutes || 0) * (job.qty || 1);
+      const runRealMin = (job.actualCompletedAt - job.actualRunStartAt) / 60000;
+      const runPct = runStdMin > 0 && runRealMin > 0 ? Math.round((runStdMin / runRealMin) * 100) : null;
+      return { job, setupStdMin, setupRealMin, setupPct, runStdMin, runRealMin, runPct };
+    });
+
+    const overlay = document.createElement('div');
+    overlay.id = 'setup-run-report-popup';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);z-index:100002;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const tableRows = rows.length === 0
+      ? `<tr><td colspan="8" style="padding:20px;text-align:center;color:#94a3b8;">ยังไม่มี PD ที่ Completed ด้วย timestamp จริง (Start Setup/Start Run/Complete Job) บนเครื่องนี้</td></tr>`
+      : rows.map(r => `
+        <tr style="border-bottom:1px solid #e2e8f0;">
+          <td style="padding:7px 8px;font-weight:700;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}</td>
+          <td style="padding:7px 8px;">${esc(r.job.partName || '')}</td>
+          <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupStdMin)}</td>
+          <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupRealMin)}</td>
+          <td style="padding:7px 8px;text-align:right;font-weight:700;color:${perfColor(r.setupPct)};">${perfText(r.setupPct)}</td>
+          <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.runStdMin)}</td>
+          <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.runRealMin)}</td>
+          <td style="padding:7px 8px;text-align:right;font-weight:700;color:${perfColor(r.runPct)};">${perfText(r.runPct)}</td>
+        </tr>`).join('');
+    overlay.innerHTML = `
+      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:980px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
+        <div style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid #e2e8f0;">
+          <div>
+            <div style="font-size:15px;font-weight:700;">📊 Setup / Run Performance: ${esc(this.state.getMachineDisplayName(machine))}</div>
+            <div style="color:#64748b;font-size:11px;margin-top:3px;">เทียบเวลาจริง (จากปุ่ม Start Setup / Start Run / Complete Job) กับแผน เฉพาะ PD ที่ Completed แล้ว (${rows.length} รายการ)</div>
+          </div>
+          <button type="button" id="btn-close-setup-run-report" style="border:none;background:transparent;font-size:18px;cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:10px 18px;overflow:auto;flex:1;">
+          <table style="width:100%;border-collapse:collapse;text-align:left;">
+            <thead>
+              <tr style="border-bottom:1.5px solid #cbd5e1;font-weight:700;color:#0f172a;">
+                <th style="padding:7px 8px;">PD / Step</th>
+                <th style="padding:7px 8px;">Part Name</th>
+                <th style="padding:7px 8px;text-align:right;">Setup Std (m)</th>
+                <th style="padding:7px 8px;text-align:right;">Setup Real (m)</th>
+                <th style="padding:7px 8px;text-align:right;">%Setup</th>
+                <th style="padding:7px 8px;text-align:right;">Run Std (m)</th>
+                <th style="padding:7px 8px;text-align:right;">Run Real (m)</th>
+                <th style="padding:7px 8px;text-align:right;">%Run</th>
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>
+        <div style="padding:10px 18px 14px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid #e2e8f0;">
+          <button type="button" id="btn-cancel-setup-run-report" style="padding:6px 16px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">Close</button>
+          <button type="button" id="btn-export-setup-run-csv" ${rows.length === 0 ? 'disabled' : ''} style="padding:6px 18px;border:none;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer;${rows.length === 0 ? 'opacity:0.5;cursor:not-allowed;' : ''}">📥 Export CSV</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector('#btn-close-setup-run-report').addEventListener('click', close);
+    overlay.querySelector('#btn-cancel-setup-run-report').addEventListener('click', close);
+    if (rows.length > 0) {
+      overlay.querySelector('#btn-export-setup-run-csv').addEventListener('click', () => {
+        this.exportSetupRunReportToCSV(machine, rows);
+      });
+    }
+  }
+
+  exportSetupRunReportToCSV(machine, rows) {
+    const headers = ['pd_id', 'step', 'part_name', 'setup_std_time', 'setup_real_time', '%setup', 'run_std_time', 'run_real_time', '%run'];
+    const csvRows = rows.map(r => [
+      r.job.woId || r.job.id,
+      r.job.stepNum || '',
+      r.job.partName || '',
+      r.setupStdMin.toFixed(1),
+      r.setupRealMin.toFixed(1),
+      r.setupPct === null ? '' : r.setupPct,
+      r.runStdMin.toFixed(1),
+      r.runRealMin.toFixed(1),
+      r.runPct === null ? '' : r.runPct
+    ]);
+    const csvContent = [
+      headers.join(','),
+      ...csvRows.map(row => row.map(val => {
+        let cell = val.toString().replace(/"/g, '""');
+        if (cell.includes(',') || cell.includes('"') || cell.includes('\n')) cell = `"${cell}"`;
+        return cell;
+      }).join(','))
+    ].join('\n');
+    const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', `SetupRun_${machine.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   }
 
   // Build the pie chart of each visible work center's share of total scheduled
