@@ -2495,13 +2495,9 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       }
     });
 
-    let maxOeeVal = -1;
     let maxUtilVal = -1;
     machines.forEach(machine => {
       const oeeData = this.state.getMachineOEE(machine);
-      if (oeeData.oee > maxOeeVal) {
-        maxOeeVal = oeeData.oee;
-      }
       if (oeeData.util > maxUtilVal) {
         maxUtilVal = oeeData.util;
       }
@@ -2513,18 +2509,22 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       <span style="width: 14px; flex-shrink: 0;"></span>
       <span style="flex: 1; display: flex; justify-content: space-between;">
         <span>Work Center</span>
-        <span style="padding-right: 5px;">OEE</span>
+        <span style="display: flex; gap: 8px;" title="เทียบเวลา Setup/Run จริง (จากปุ่ม Start Setup / Start Run / Complete Job) กับเวลาตามแผน - เฉลี่ยจากงานที่ Completed แล้วเท่านั้น">
+          <span style="width: 34px; text-align: right;">%Setup</span>
+          <span style="width: 34px; text-align: right; padding-right: 5px;">%Run</span>
+        </span>
       </span>
     `;
     this.oeeList.appendChild(subHeader);
 
     machines.forEach(machine => {
       const oeeData = this.state.getMachineOEE(machine);
+      const setupRunData = this.state.getMachineSetupRunPerformance(machine);
       const item = document.createElement('div');
       item.className = 'oee-item';
       item.style.cursor = 'pointer';
       item.style.userSelect = 'none';
-      
+
       let statusClass = 'active-idle';
       if (oeeData.active === 'Running') statusClass = 'active-running';
       else if (oeeData.active === 'Blocked') statusClass = 'active-blocked';
@@ -2532,9 +2532,9 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       else if (oeeData.active === 'Overtime') statusClass = 'active-overtime';
       else if (oeeData.active === 'Overcap') statusClass = 'active-overcap';
 
-      const isMax = oeeData.oee === maxOeeVal && maxOeeVal > 0;
-      const percentColor = isMax ? 'var(--accent-red)' : 'var(--text-primary)';
-      const percentWeight = isMax ? 'bold' : 'normal';
+      // Below plan = red/orange (took longer than planned), at/above plan = green, no data yet = dim dash
+      const perfColor = (pct) => pct === null ? 'var(--text-secondary)' : pct >= 100 ? 'var(--accent-green)' : pct >= 80 ? 'var(--accent-orange)' : 'var(--accent-red)';
+      const perfText = (pct) => pct === null ? '–' : `${pct}%`;
 
       const isMaxUtil = oeeData.util === maxUtilVal && maxUtilVal > 0;
       const barStyleOverride = isMaxUtil ? 'background: var(--accent-red) !important; box-shadow: 0 0 8px rgba(255, 51, 51, 0.4);' : '';
@@ -2549,7 +2549,10 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
         <div style="flex: 1; min-width: 0;">
           <div class="oee-info">
             <span class="oee-name">${this.state.getMachineDisplayName(machine)}</span>
-            <span class="oee-percent" style="color: ${percentColor}; font-weight: ${percentWeight};">${oeeData.oee}%</span>
+            <span style="display: flex; gap: 8px;">
+              <span class="oee-percent" style="width: 34px; text-align: right; color: ${perfColor(setupRunData.setupPct)};" title="Setup Performance: แผน Setup Time ÷ Setup Time จริง ของงานที่ Completed แล้ว">${perfText(setupRunData.setupPct)}</span>
+              <span class="oee-percent" style="width: 34px; text-align: right; color: ${perfColor(setupRunData.runPct)};" title="Run Performance: แผน Run Time ÷ Run Time จริง ของงานที่ Completed แล้ว">${perfText(setupRunData.runPct)}</span>
+            </span>
           </div>
           <div class="oee-bar-bg" title="Machine Capacity Load: ${oeeData.util}%">
             <div class="oee-bar-fill ${statusClass}" style="width: ${Math.min(100, oeeData.util)}%; ${barStyleOverride}"></div>

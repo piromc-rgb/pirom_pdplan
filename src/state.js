@@ -544,6 +544,7 @@ class CentralState {
   notify() {
     this._ftCache = null;
     this._oeeCache = null;
+    this._setupRunCache = null;
     this._childBlockCache = null;
     this._closedPdCache = null;
     // One failing subscriber (e.g. a render error) must not stop the others, nor skip the debounced save below
@@ -1997,6 +1998,18 @@ class CentralState {
     const idx = this.scheduledJobs.findIndex(j => j.id === jobId);
     if (idx !== -1) {
       const job = this.scheduledJobs[idx];
+      // Real wall-clock timestamps (Shop Floor Kiosk / mobile Work Center Terminal "Start Setup" /
+      // "Start Run" / "Complete Job" buttons) - set once each, never overwritten by a later pass
+      // through the same status (e.g. resuming Running after a Pause keeps the original run start),
+      // so actualSetup/RunMinutes below measure the whole Setup / Run phase including any pauses
+      // inside it. Feeds getMachineSetupRunPerformance()'s %Setup / %Run.
+      if (newStatus === 'Setup' && !job.actualSetupStartAt) {
+        job.actualSetupStartAt = Date.now();
+      } else if (newStatus === 'Running' && !job.actualRunStartAt) {
+        job.actualRunStartAt = Date.now();
+      } else if (newStatus === 'Completed' && !job.actualCompletedAt) {
+        job.actualCompletedAt = Date.now();
+      }
       job.status = newStatus;
       job.delayReason = delayReason;
       this.followManualOpStatus(job, newStatus);
@@ -2089,6 +2102,47 @@ class CentralState {
       active: status
     };
     this._oeeCache.set(machine, result);
+    return result;
+  }
+
+  // %Setup / %Run for a machine: how its actual Setup / Run time (from the real Start Setup / Start
+  // Run / Complete Job timestamps above) compares to what the plan allowed, averaged over every
+  // Completed job on this machine that has both a plan (setupMinutes / cycleMinutes*qty) and actual
+  // timestamps. 100% = on plan, below 100% = took longer than planned. null = no data yet.
+  // Weighted by minutes (not a plain average of percentages) so one long job isn't drowned out by
+  // several short ones. Shown in the Work Center Load & OEE sidebar in place of the old single OEE%.
+  getMachineSetupRunPerformance(machine) {
+    if (!this._setupRunCache) {
+      this._setupRunCache = new Map();
+    }
+    if (this._setupRunCache.has(machine)) {
+      return this._setupRunCache.get(machine);
+    }
+
+    const jobs = this.scheduledJobs.filter(j => j.machine === machine && j.status === 'Completed' && j.actualSetupStartAt && j.actualRunStartAt && j.actualCompletedAt);
+
+    let plannedSetupSum = 0, actualSetupSum = 0, plannedRunSum = 0, actualRunSum = 0;
+    jobs.forEach(j => {
+      const actualSetupMin = (j.actualRunStartAt - j.actualSetupStartAt) / 60000;
+      const actualRunMin = (j.actualCompletedAt - j.actualRunStartAt) / 60000;
+      const plannedSetupMin = j.setupMinutes || 0;
+      const plannedRunMin = (j.cycleMinutes || 0) * (j.qty || 1);
+
+      if (actualSetupMin > 0 && plannedSetupMin > 0) {
+        plannedSetupSum += plannedSetupMin;
+        actualSetupSum += actualSetupMin;
+      }
+      if (actualRunMin > 0 && plannedRunMin > 0) {
+        plannedRunSum += plannedRunMin;
+        actualRunSum += actualRunMin;
+      }
+    });
+
+    const result = {
+      setupPct: actualSetupSum > 0 ? Math.round((plannedSetupSum / actualSetupSum) * 100) : null,
+      runPct: actualRunSum > 0 ? Math.round((plannedRunSum / actualRunSum) * 100) : null
+    };
+    this._setupRunCache.set(machine, result);
     return result;
   }
 
