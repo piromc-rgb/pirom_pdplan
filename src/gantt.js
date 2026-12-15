@@ -794,7 +794,7 @@ export class GanttController {
       (this.state.assemblyLinks || []).forEach(l => {
         const fromWo = (l.from || '').split('-')[0];
         const toWo = (l.to || '').split('-')[0];
-        if (fromWo && toWo && fromWo !== toWo && map.has(toWo)) {
+        if (fromWo && toWo && fromWo !== toWo && map.has(toWo) && !this.state.isLinkOutsideBom(toWo, fromWo, l)) {
           const list = map.get(toWo);
           if (!list.includes(fromWo)) list.push(fromWo);
         }
@@ -808,7 +808,7 @@ export class GanttController {
           const listSet = new Set(list);
           mats.forEach(item => {
             const matCode = String(item.mat || '').trim();
-            const childWoId = this.state.dwgToPdMap[matCode]?.pdId;
+            const childWoId = this.state.getChildPdIdForMat(matCode, parentId);
             if (childWoId && childWoId !== parentId && map.has(parentId) && !listSet.has(childWoId)) {
               list.push(childWoId);
               listSet.add(childWoId);
@@ -1747,8 +1747,8 @@ export class GanttController {
 
       order.forEach(machineName => {
         const oeeData = this.state.getMachineOEE(machineName);
-        // Load bar zones along the track: yellow 0-50%, green 50-75%, red from 75% up
-        const barColor = 'linear-gradient(to right, #facc15 0 50%, var(--accent-green) 50% 75%, var(--accent-red) 75% 100%)';
+        // Load bar zones along the track, 25% each: yellow, green, light red, dark red
+        const barColor = 'linear-gradient(to right, #facc15 0 25%, #16a34a 25% 50%, #f87171 50% 75%, #991b1b 75% 100%)';
         const wcObj = this.state.workCenters[machineName];
         const workHours = (wcObj && wcObj.workHoursPerDay !== undefined) ? wcObj.workHoursPerDay : 8;
 
@@ -3021,7 +3021,7 @@ export class GanttController {
     if (this.state.planMaterials && this.state.planMaterials[woId]) {
       this.state.planMaterials[woId].forEach(item => {
         const matCode = String(item.mat || '').trim();
-        const childId = this.state.dwgToPdMap?.[matCode]?.pdId;
+        const childId = this.state.getChildPdIdForMat(matCode, woId);
         if (childId && childId !== woId && !matChildIds.includes(childId)) {
           matChildIds.push(childId);
         }

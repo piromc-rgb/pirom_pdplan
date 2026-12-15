@@ -82,8 +82,8 @@ function tableHtml(rows, meta, sort = null) {
   }).join('');
   const body = rows.map((r, i) => `<tr>
       <td style="${cell}">${i + 1}</td>
-      <td style="${cell}font-weight:700;white-space:nowrap;">${esc(r.id)}</td>
-      <td style="${cell}white-space:nowrap;">${esc(r.dwgNo)}</td>
+      <td style="${cell}font-weight:700;white-space:nowrap;${sort ? 'cursor:pointer;' : ''}"${sort ? ` data-pd="${esc(r.id)}" title="ดับเบิลคลิกเพื่อดูรายละเอียด PD"` : ''}>${esc(r.id)}</td>
+      <td style="${cell}white-space:nowrap;${sort && r.dwgNo !== '-' ? 'cursor:pointer;' : ''}"${sort && r.dwgNo !== '-' ? ` data-dwg="${esc(r.dwgNo)}" title="ดับเบิลคลิกเพื่อเปิดแบบงาน PDF"` : ''}>${esc(r.dwgNo)}</td>
       <td style="${cell}">${esc(r.partName)}</td>
       <td style="${cell}text-align:right;">${esc(r.qty)}</td>
       <td style="${cell}"><span style="display:inline-block;padding:1px 7px;border-radius:8px;font-weight:700;color:${meta.color};background:${meta.bg};">${meta.short}</span></td>
@@ -112,14 +112,14 @@ function openPdf(heading, subheading, table, onBlocked) {
   win.document.close();
 }
 
-export function showStatusPdList({ state, nodes, status, setTitle }) {
+export function showStatusPdList({ state, nodes, status, setTitle, sort: initialSort }) {
   const meta = STATUS_META[status];
   if (!meta) return;
   const rows = buildRows(state, nodes, status).map((r, i) => ({ ...r, seq: i + 1, status: meta.short }));
-  let sort = { key: 'seq', dir: 1 };
+  let sort = initialSort || { key: 'seq', dir: 1 };
   const heading = `รายการ PD: ${meta.label} (${rows.length} PD)`;
   const table = rows.length
-    ? tableHtml(rows, meta, sort)
+    ? tableHtml(sortRows(rows, sort), meta, sort)
     : '<div style="padding:30px;text-align:center;color:#64748b;font-size:12px;">ไม่มี PD ในสถานะนี้</div>';
 
   document.getElementById('asm-status-list-modal')?.remove();
@@ -148,6 +148,24 @@ export function showStatusPdList({ state, nodes, status, setTitle }) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'close' || e.target === overlay) overlay.remove();
     else if (act === 'pdf') openPdf(heading, setTitle, tableHtml(sortRows(rows, sort), meta), () => state.ganttController?.showToast?.('⚠️ เบราว์เซอร์บล็อกหน้าต่างใหม่ กรุณาอนุญาต Pop-up', 'error'));
+  });
+  // Double click a PD -> its detail window (the list closes and comes back when the window is closed);
+  // double click an Item / DWG No. -> the drawing PDF
+  overlay.addEventListener('dblclick', (e) => {
+    const pd = e.target.closest('[data-pd]')?.dataset.pd;
+    if (pd) {
+      window.getSelection?.()?.removeAllRanges();
+      overlay.remove();
+      window.dispatchEvent(new CustomEvent('open-pd-modal', {
+        detail: { woId: pd, returnCallback: () => showStatusPdList({ state, nodes, status, setTitle, sort }) }
+      }));
+      return;
+    }
+    const dwg = e.target.closest('[data-dwg]')?.dataset.dwg;
+    if (dwg) {
+      window.getSelection?.()?.removeAllRanges();
+      if (typeof window.openDwgPdfViewer === 'function') window.openDwgPdfViewer(dwg);
+    }
   });
   document.body.appendChild(overlay);
 }

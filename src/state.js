@@ -1874,6 +1874,8 @@ class CentralState {
         existingJob.stepNum = sNum;
         existingJob.stepName = name;
         existingJob.name = name;
+        // Chosen by hand in the PD window (now or by an earlier Board move): the Status Overview must not take it back
+        if (existingJob.machine !== machine || (existingJob.originalMachine && existingJob.originalMachine !== existingJob.machine)) existingJob.manualMachine = true;
         existingJob.machine = machine;
         existingJob.originalMachine = machine;
         existingJob.setupMinutes = setupMinutes;
@@ -1886,7 +1888,9 @@ class CentralState {
         const prevBacklogStep = backlogWO?.steps?.find(bs => bs.id === stepId || bs.stepNum === sNum);
         const resolvedOpStatus = step.opStatus || prevBacklogStep?.opStatus || this.getStepOverviewStatus(woId, sNum, machine, dwgNo);
         // Step is in backlog
+        const prevStep = backlogWO && (backlogWO.steps || []).find(x => x.id === stepId || Number(x.stepNum) === sNum);
         newBacklogSteps.push({
+          ...(prevStep && (prevStep.manualMachine || prevStep.machine !== machine) ? { manualMachine: true } : {}),
           id: stepId,
           stepNum: sNum,
           name: name,
@@ -2018,6 +2022,7 @@ class CentralState {
         this.nests[job.id].status = newStatus;
       }
 
+      this.bringRunningJobsToFront();
       this.notify();
     }
   }
@@ -2255,7 +2260,7 @@ class CentralState {
     const exists = this.assemblyLinks.some(link => link.from === fromId && link.to === toId);
     if (!exists) {
       this.saveStateToHistory();
-      this.assemblyLinks.push({ from: fromId, to: toId });
+      this.assemblyLinks.push({ from: fromId, to: toId, manual: true }); // drawn by hand: kept even when the parent's BOM does not list the child
       this.savePlanToFile();
       this.notify();
       this.dispatchHistoryEvent();
@@ -2344,7 +2349,8 @@ class CentralState {
       const parentKey = getParentKey(childKey);
       if (parentKey && keyToWoIdMap.has(parentKey)) {
         const parentWoId = keyToWoIdMap.get(parentKey);
-        if (parentWoId !== childWoId && woJobsMap.has(parentWoId)) {
+        // Part-name numbering ("04-00" under "04") is only a guess: a PD with a BOM gets its children from the BOM
+        if (parentWoId !== childWoId && woJobsMap.has(parentWoId) && !this.hasBom(parentWoId)) {
           const childSteps = [...woJobsMap.get(childWoId)].sort((a, b) => (b.stepNum || 0) - (a.stepNum || 0));
           const childFinalStep = childSteps[0];
 
@@ -2383,7 +2389,7 @@ class CentralState {
           if (!matCode) return;
           if (matCode.length === 10 && /^\d+$/.test(matCode)) return;
 
-          let childWoId = this.dwgToPdMap?.[matCode]?.pdId;
+          let childWoId = this.getChildPdIdForMat(matCode, parentWoId);
           if (!childWoId && keyToWoIdMap.has(matCode)) childWoId = keyToWoIdMap.get(matCode);
           if (!childWoId && woJobsMap.has(matCode)) childWoId = matCode;
 
@@ -2409,6 +2415,8 @@ class CentralState {
     // Preserve existing custom links
     const existing = this.assemblyLinks || [];
     existing.forEach(l => {
+      // Drop links the parent's BOM does not back (name-based guesses and links to older PDs of the same drawing)
+      if (this.isLinkOutsideBom(this.parseStepId(l.to).woId, this.parseStepId(l.from).woId, l)) return;
       const k = `${l.from}->${l.to}`;
       if (!linkSet.has(k)) {
         linkSet.add(k);
@@ -2826,7 +2834,7 @@ class CentralState {
     (this.assemblyLinks || []).forEach(link => {
       const fromWo = this.parseStepId(link.from).woId;
       const toWo = this.parseStepId(link.to).woId;
-      if (toWo && fromWo && fromWo !== toWo) {
+      if (toWo && fromWo && fromWo !== toWo && !this.isLinkOutsideBom(toWo, fromWo, link)) {
         if (!parentToLinkedChildren.has(toWo)) parentToLinkedChildren.set(toWo, []);
         parentToLinkedChildren.get(toWo).push(fromWo);
       }
@@ -2851,8 +2859,12 @@ class CentralState {
         if (!matCode) continue;
         if (matCode.length === 10 && /^\d+$/.test(matCode)) continue; // 10-digit raw material
 
-        const dwgPdId = this.dwgToPdMap?.[matCode]?.pdId;
-        if (dwgPdId) addChild(dwgPdId);
+        const dwgPdId = this.getChildPdIdForMat(matCode, curWoId);
+        if (dwgPdId) {
+          // The Status Overview knows this part: its PD is the child (not every older PD of the same drawing)
+          addChild(dwgPdId);
+          continue;
+        }
 
         const matchedWos = dwgToWoIds.get(matCode);
         if (matchedWos) {
@@ -2875,7 +2887,7 @@ class CentralState {
 
       // 4. Part key dash-suffix children (e.g. SR-268-0-1 -> SR-268-0)
       const curPartKey = woIdToPartKey.get(curWoId);
-      if (curPartKey && curPartKey.includes('-') && !/^\d+-\d+$/.test(curPartKey)) {
+      if (curPartKey && curPartKey.includes('-') && !/^\d+-\d+$/.test(curPartKey) && !this.hasBom(curWoId)) {
         partKeyToWoIds.forEach((woSet, candidateKey) => {
           if (candidateKey.startsWith(curPartKey + '-')) {
             const suffix = candidateKey.slice(curPartKey.length + 1);
@@ -3062,10 +3074,88 @@ class CentralState {
     };
   }
 
+  // Work Center of every Operation not yet Completed follows the Status Overview (Data sheet), with its setup /
+  // cycle time. A Work Center chosen by hand is kept: a job moved on the Board (machine differs from its
+  // originalMachine) or edited in the PD window / terminal (manualMachine). Priority is NOT taken from this file -
+  // it is managed in the app ("Priority ตาม Summary" and manual changes). Returns the number of steps changed.
+  applyOverviewRouting() {
+    const map = this.dwgToPdMap;
+    if (!map) return 0;
+    const routing = new Map();
+    Object.values(map).forEach(entry => {
+      (entry && entry.candidates ? entry.candidates : [entry]).forEach(e => {
+        if (e && e.pdId && Array.isArray(e.operations) && !routing.has(e.pdId)) routing.set(e.pdId, e.operations);
+      });
+    });
+    const done = (v) => /^(completed|complete|closed)$/i.test(String(v || '').trim());
+    let changed = 0;
+    const apply = (pdId, step, target, qty, isJob) => {
+      const op = (routing.get(pdId) || []).find(o => Number(o.stepNum) === Number(step.stepNum));
+      const wc = String((op && op.machine) || '').trim();
+      if (!wc || !this.workCenters[wc] || wc === step.machine) return;
+      if (step.manualMachine || done(op.status) || done(step.status) || done(step.opStatus)) return;
+      if ((this.completedOpHistory?.[pdId] || {})[step.stepNum]) return;
+      if (isJob && (step.status === 'Running' || step.status === 'Setup' || (step.originalMachine && step.originalMachine !== step.machine))) return;
+      const oldMachine = step.machine;
+      target.machine = wc;
+      if (isJob) target.originalMachine = wc;
+      if (target.altCandidates && target.altCandidates.length === 1 && target.altCandidates[0] === oldMachine) target.altCandidates = [wc];
+      if (op.name) { if (isJob) { target.stepName = op.name; if (target.name !== undefined) target.name = op.name; } else target.name = op.name; }
+      if (Number(op.cycleMinutes) > 0) {
+        const setup = Number(op.setupMinutes) >= 0 ? Number(op.setupMinutes) : 0;
+        target.setupMinutes = setup;
+        target.cycleMinutes = Number(op.cycleMinutes);
+        const hours = (setup + (Number(qty) || 1) * target.cycleMinutes) / 60 / (this.workCenters[wc].capacity || 1);
+        target.estHours = parseFloat(hours.toFixed(2)) || 0.1;
+      }
+      changed++;
+    };
+    (this.scheduledJobs || []).forEach(j => apply(j.woId || j.id, j, j, j.qty, true));
+    (this.workOrders || []).forEach(wo => (wo.steps || []).forEach(s => apply(wo.id, s, s, s.qty !== undefined ? s.qty : wo.qty, false)));
+    return changed;
+  }
+
   syncOverviewStatusToJobs() {
+    this.applyOverviewRouting();
     this.applyManualOpStatusToMap(this._pdOpStatusMap);
     this._syncImportedStatusToJobs();
     this.applyManualOpStatusToJobs();
+    this.bringRunningJobsToFront();
+  }
+
+  // A job being worked on (status Running or Setup - the "Running" badge) heads its Work Center's queue: it takes
+  // the queue's earliest start and the jobs that were ahead of it move later by its duration; jobs behind it stay.
+  // On a Work Center that runs several jobs at once (capacity > 1) nothing else moves. A queue where this would move a
+  // locked job is left alone. Returns the number of Work Centers re-ordered.
+  bringRunningJobsToFront() {
+    const queues = new Map();
+    (this.scheduledJobs || []).forEach(j => {
+      if (j.status === 'Completed' || !j.machine || !Number.isFinite(j.startHour)) return;
+      if (!queues.has(j.machine)) queues.set(j.machine, []);
+      queues.get(j.machine).push(j);
+    });
+    const isRunning = (j) => j.status === 'Running' || j.status === 'Setup';
+    let changed = 0;
+    queues.forEach((queue, machine) => {
+      queue.sort((a, b) => a.startHour - b.startHour);
+      const running = queue.filter(isRunning);
+      if (running.length === 0 || running.every((j, i) => queue[i] === j)) return;
+      const first = queue[0].startHour;
+      const moves = [];
+      if ((this.workCenters?.[machine]?.capacity || 1) > 1) {
+        running.forEach((j, i) => moves.push([j, first - (running.length - i) * 0.001]));
+      } else {
+        let cursor = first;
+        running.forEach(j => { moves.push([j, cursor]); cursor += j.estHours || 0; });
+        const shift = cursor - first;
+        const lastRunning = queue.indexOf(running[running.length - 1]);
+        queue.slice(0, lastRunning).filter(j => !isRunning(j)).forEach(j => moves.push([j, j.startHour + shift]));
+      }
+      if (moves.some(([j]) => this.isJobLocked(j))) return;
+      moves.forEach(([j, start]) => { j.startHour = start; });
+      changed++;
+    });
+    return changed;
   }
 
   _syncImportedStatusToJobs() {
@@ -3898,6 +3988,66 @@ class CentralState {
 
   // A Dwg can belong to several PDs. For a given parent PD, the child is the PD of that Dwg numbered closest AFTER
   // the parent (same SO preferred, within 500 PD numbers); otherwise the map's default PD is used.
+  // PD that makes `matCode` for a parent PD. A drawing can have several PDs (older jobs, other orders), so this uses
+  // the same pick as the PD detail window: the closest PD numbered after the parent.
+  getChildPdIdForMat(matCode, parentPdId) {
+    return this._pickChildCandidate(this.dwgToPdMap ? this.dwgToPdMap[matCode] : null, parentPdId)?.pdId;
+  }
+
+  // A parent PD with a Plan + Mat BOM has exactly the child PDs that BOM lists. This is that set: the PD each
+  // BOM line resolves to (same pick as the PD detail window), a BOM line that is itself a PD id, and - when the
+  // Status Overview does not know the code - the first live PD with that drawing number.
+  getBomChildSet(parentPdId) {
+    const key = [this.planMaterials, this.dwgToPdMap, (this.scheduledJobs || []).length, (this.workOrders || []).length];
+    if (!this._bomChildCache || this._bomChildCacheKey.some((v, i) => v !== key[i])) {
+      this._bomChildCache = new Map();
+      this._bomChildCacheKey = key;
+      this._dwgFirstPd = null;
+    }
+    let set = this._bomChildCache.get(parentPdId);
+    if (set) return set;
+    set = new Set();
+    const mats = this.planMaterials ? this.planMaterials[parentPdId] : null;
+    (Array.isArray(mats) ? mats : []).forEach(m => {
+      const code = String(m.mat || '').trim();
+      if (!code) return;
+      const picked = this.getChildPdIdForMat(code, parentPdId);
+      if (picked) { set.add(picked); return; }
+      set.add(code);
+      if (!this._dwgFirstPd) {
+        this._dwgFirstPd = new Map();
+        (this.scheduledJobs || []).forEach(j => { const d = j.dwgNo && j.dwgNo.trim(); if (d && j.woId && !this._dwgFirstPd.has(d)) this._dwgFirstPd.set(d, j.woId); });
+        (this.workOrders || []).forEach(w => { const d = w.dwgNo && w.dwgNo.trim(); if (d && w.id && !this._dwgFirstPd.has(d)) this._dwgFirstPd.set(d, w.id); });
+      }
+      if (this._dwgFirstPd.has(code)) set.add(this._dwgFirstPd.get(code));
+    });
+    this._bomChildCache.set(parentPdId, set);
+    return set;
+  }
+
+  hasBom(parentPdId) {
+    const mats = this.planMaterials ? this.planMaterials[parentPdId] : null;
+    return Array.isArray(mats) && mats.length > 0;
+  }
+
+  // True when an assembly link makes `childPdId` a child of `parentPdId` although the parent's BOM does not list it
+  // (a guess from part names, or a link to an older PD of the same drawing). Parents without a BOM keep all their
+  // links, and so do links drawn by hand on the Board (flagged manual).
+  isLinkOutsideBom(parentPdId, childPdId, link = null) {
+    if (link && link.manual) return false;
+    if (!parentPdId || !childPdId || childPdId === parentPdId || !this.hasBom(parentPdId)) return false;
+    if (String(childPdId).startsWith(parentPdId + '-')) return false;
+    return !this.getBomChildSet(parentPdId).has(childPdId);
+  }
+
+  // Dwg-map entry of one specific PD (its own Order Status / operations) when the drawing has several PDs
+  getDwgInfoForPd(dwgNo, pdId) {
+    const e = this.dwgToPdMap ? this.dwgToPdMap[dwgNo] : null;
+    if (!e || !pdId || e.pdId === pdId) return e;
+    const c = (e.candidates || []).find(x => x && x.pdId === pdId);
+    return c ? { ...e, ...c } : e;
+  }
+
   _pickChildCandidate(info, parentPdId) {
     const cands = info && info.candidates;
     if (!Array.isArray(cands) || cands.length < 2 || !parentPdId) return info;
@@ -3905,18 +4055,21 @@ class CentralState {
     const pNum = num(parentPdId);
     if (isNaN(pNum)) return info;
     const parentProject = this._pdProject(parentPdId);
-    const closest = (sameProjectOnly) => {
+    // The PD made for this parent is the one nearest its number: the closest one after it (within 500), else the
+    // closest one before it (a child PD is often released before its parent; older PDs of the same drawing are
+    // far away and belong to earlier jobs).
+    const closest = (sameProjectOnly, after) => {
       let best = null;
       let bestDiff = Infinity;
       cands.forEach(c => {
-        const d = num(c.pdId) - pNum;
-        if (!(d > 0) || d > 500 || c.pdId === parentPdId) return;
+        const d = after ? num(c.pdId) - pNum : pNum - num(c.pdId);
+        if (!(d > 0) || d > (after ? 500 : 1000) || c.pdId === parentPdId) return;
         if (sameProjectOnly && String(c.project || '').trim() !== parentProject) return;
         if (d < bestDiff) { best = c; bestDiff = d; }
       });
       return best;
     };
-    const best = (parentProject && closest(true)) || closest(false);
+    const best = (parentProject && closest(true, true)) || closest(false, true) || (parentProject && closest(true, false)) || closest(false, false);
     if (!best) return info;
     return { pdId: best.pdId, orderStatus: best.orderStatus, project: best.project, operations: best.operations, candidates: cands };
   }
@@ -3948,6 +4101,8 @@ class CentralState {
   isChildOutsideParentSummaryRange(parentPdId, childPdId) {
     const sum = this.projectPrioritySummary;
     if (!sum || !parentPdId || !childPdId) return false;
+    // Every child PD the parent's BOM lists is shown, whatever its PD number (Assembly Level 1 = all BOM items)
+    if (this.hasBom(parentPdId) && this.getBomChildSet(parentPdId).has(childPdId)) return false;
     const num = (id) => { const m = String(id).match(/\d+/); return m ? parseInt(m[0], 10) : NaN; };
     const pn = num(parentPdId), cn = num(childPdId);
     if (!Number.isFinite(pn) || !Number.isFinite(cn)) return false;

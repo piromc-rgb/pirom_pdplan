@@ -170,6 +170,10 @@ export class AssemblyTreeController {
       if (info && info.pdId && !pdToDwgInfo.has(info.pdId)) {
         pdToDwgInfo.set(info.pdId, { dwgNo: dwg, ...info });
       }
+      // Other PDs of the same drawing
+      (info?.candidates || []).forEach(c => {
+        if (c && c.pdId && !pdToDwgInfo.has(c.pdId)) pdToDwgInfo.set(c.pdId, { dwgNo: dwg, ...c });
+      });
     }
 
     const jobsByWoId = new Map();
@@ -833,7 +837,7 @@ export class AssemblyTreeController {
 
     const project = jobs[0]?.project || backlog?.project || dwgInfo?.project || (jobs[0]?.so) || '-';
     const customer = jobs[0]?.customer || backlog?.customer || dwgInfo?.customer || '-';
-    const partName = jobs[0]?.partName || backlog?.partName || dwgInfo?.partName || rootWoId;
+    const partName = jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description) || rootWoId;
     const qty = jobs[0]?.qty || backlog?.qty || dwgInfo?.qty || 1;
 
     const setElem = (id, text) => {
@@ -1165,13 +1169,13 @@ export class AssemblyTreeController {
     (this.state.assemblyLinks || []).forEach(link => {
       const fromWo = (link.from || '').split('-')[0];
       const toWo = (link.to || '').split('-')[0];
+      if (this.state.isLinkOutsideBom(toWo, fromWo, link)) return;
       addLink(toWo, fromWo);
     });
 
     // 2. Plan + Mat (planMaterials & dwgToPdMap)
     // Brings in all related child PDs from materials (welding/mechanical assembly)
     if (this.state.planMaterials) {
-      const dwgMap = this.state.dwgToPdMap || {};
       const knownJobs = indexes.knownJobs;
 
       for (const [parentWoId, mats] of Object.entries(this.state.planMaterials)) {
@@ -1182,7 +1186,7 @@ export class AssemblyTreeController {
           const matCode = String(item.mat || '').trim();
           if (!matCode) continue;
 
-          let childWoId = dwgMap[matCode]?.pdId;
+          let childWoId = this.state.getChildPdIdForMat(matCode, parentWoId);
           if (!childWoId && knownJobs.has(matCode)) {
             const match = knownJobs.get(matCode);
             childWoId = match.woId || match.id;
@@ -1281,7 +1285,7 @@ export class AssemblyTreeController {
         const backlog = indexes.backlogByWoId.get(woId);
         const dwgInfo = indexes.pdToDwgInfo.get(woId);
         const dwgNo = jobs[0]?.dwgNo || backlog?.dwgNo || dwgInfo?.dwgNo || '';
-        const partName = jobs[0]?.partName || backlog?.partName || dwgInfo?.partName || woId;
+        const partName = jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description) || woId;
 
         const item = { id: woId, partName, dwgNo, isRoot: !parentOf.has(woId) };
         if (!parentOf.has(woId)) {
@@ -1315,7 +1319,7 @@ export class AssemblyTreeController {
         const dwgInfo = indexes.pdToDwgInfo.get(first);
         assemblies.push({
           id: first,
-          partName: jobs[0]?.partName || backlog?.partName || dwgInfo?.partName || first,
+          partName: jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description) || first,
           dwgNo: jobs[0]?.dwgNo || backlog?.dwgNo || dwgInfo?.dwgNo || '',
           isRoot: true
         });
@@ -1337,7 +1341,6 @@ export class AssemblyTreeController {
     }
 
     const indexes = this.getIndexMaps();
-    const dwgMap = this.state.dwgToPdMap || {};
     const knownJobs = indexes.knownJobs;
     const allKnown = indexes.allKnownIds;
 
@@ -1350,7 +1353,7 @@ export class AssemblyTreeController {
       for (const item of mats) {
         const matCode = String(item.mat || '').trim();
         if (!matCode) continue;
-        let childPdId = dwgMap[matCode]?.pdId;
+        let childPdId = this.state.getChildPdIdForMat(matCode, woId);
         if (!childPdId && knownJobs.has(matCode)) {
           const match = knownJobs.get(matCode);
           childPdId = match.woId || match.id;
@@ -1378,7 +1381,7 @@ export class AssemblyTreeController {
       (this.state.assemblyLinks || []).forEach(link => {
         const fromWo = (link.from || '').split('-')[0];
         const toWo = (link.to || '').split('-')[0];
-        if (toWo === woId && fromWo && fromWo !== woId && !seenPds.has(fromWo)) {
+        if (toWo === woId && fromWo && fromWo !== woId && !seenPds.has(fromWo) && !this.state.isLinkOutsideBom(woId, fromWo, link)) {
           seenPds.add(fromWo);
           childPds.push({ pdId: fromWo, matCode: '', item: null });
         }
@@ -1406,12 +1409,12 @@ export class AssemblyTreeController {
       const backlog = indexes.backlogByWoId.get(id);
 
       let dwgNo = jobs[0]?.dwgNo || backlog?.dwgNo || '';
-      let dwgInfo = dwgNo ? dwgMap[dwgNo] : indexes.pdToDwgInfo.get(id);
+      let dwgInfo = dwgNo ? this.state.getDwgInfoForPd(dwgNo, id) : indexes.pdToDwgInfo.get(id);
       if (!dwgNo && dwgInfo) {
         dwgNo = dwgInfo.dwgNo || '';
       }
 
-      let partName = jobs[0]?.partName || backlog?.partName || dwgInfo?.partName;
+      let partName = jobs[0]?.partName || backlog?.partName || (dwgInfo?.partName || dwgInfo?.description);
       if (!partName) {
         const mats = this.state.planMaterials?.[id];
         if (Array.isArray(mats) && mats.length > 0) {
@@ -1678,7 +1681,7 @@ export class AssemblyTreeController {
         const matCode = String(m.mat || '').trim();
         if (!matCode) continue;
 
-        let childPdId = dwgMap[matCode]?.pdId;
+        let childPdId = this.state.getChildPdIdForMat(matCode, pdId);
         if (!childPdId && knownJobs.has(matCode)) {
           const match = knownJobs.get(matCode);
           childPdId = match.woId || match.id;
@@ -1735,7 +1738,7 @@ export class AssemblyTreeController {
         if (item.isChildPd && item.childPdId) {
           const childJobs = indexes.jobsByWoId.get(item.childPdId) || [];
           const childBacklog = indexes.backlogByWoId.get(item.childPdId);
-          const childDwgInfo = dwgMap[item.mat] || indexes.pdToDwgInfo.get(item.childPdId);
+          const childDwgInfo = this.state.getDwgInfoForPd(item.mat, item.childPdId) || indexes.pdToDwgInfo.get(item.childPdId);
 
           const totalSteps = childJobs.length + (childBacklog ? childBacklog.steps.length : 0);
           const completedSteps = childJobs.filter(j => j.status === 'Completed').length;
@@ -2281,12 +2284,29 @@ export class AssemblyTreeController {
     {
       const pdNodes = allNodes.filter(n => !n.isRawMat);
       this._legendNodes = pdNodes; // listed by double click on a legend row
-      const total = pdNodes.length;
+      // Assembly Level 0 = the PD viewed, 1 = child PDs in its BOM ... (a virtual root of the Priority view is not a level)
+      this._levelOffset = tree.isVirtual ? 1 : 0;
+      const perLevel = new Map();
+      pdNodes.forEach(n => {
+        const lv = Math.max(0, (n.depth || 0) - this._levelOffset);
+        if (!perLevel.has(lv)) perLevel.set(lv, new Set());
+        perLevel.get(lv).add(n.id);
+      });
+      const levelRows = document.getElementById('assembly-level-rows');
+      if (levelRows) {
+        levelRows.innerHTML = [...perLevel.keys()].sort((a, b) => a - b).map(lv =>
+          `<div style="display:flex;align-items:center;gap:8px;"><span style="min-width:52px;font-weight:800;">Level ${lv}</span><span style="min-width:40px;text-align:right;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;">${perLevel.get(lv).size}</span><span>PD</span></div>`
+        ).join('') + `<div style="display:flex;align-items:center;gap:8px;border-top:1px solid #cbd5e1;margin-top:2px;padding-top:3px;"><span style="min-width:52px;font-weight:800;">รวม</span><span style="min-width:40px;text-align:right;font-weight:800;color:#0f172a;">${new Set(pdNodes.map(n => n.id)).size}</span><span>PD (ไม่ซ้ำ)</span></div>`;
+      }
+      // Count each PD once: the same PD used under several parents is drawn several times in the tree
+      const uniquePds = new Map();
+      pdNodes.forEach(n => { if (!uniquePds.has(n.id)) uniquePds.set(n.id, n); });
+      const total = uniquePds.size;
       const counts = { done: 0, active: 0, released: 0, waiting: 0 };
-      pdNodes.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });
+      uniquePds.forEach(n => { if (counts[n.visual] !== undefined) counts[n.visual]++; });
       document.querySelectorAll('.assembly-legend-pct').forEach(el => {
         const c = counts[el.dataset.status] || 0;
-        el.textContent = total > 0 ? `${(c / total * 100).toFixed(1)}%` : '-';
+        el.textContent = total > 0 ? `${(c / total * 100).toFixed(1)}% (${c} PD)` : '-';
         el.title = `${c} จาก ${total} PD`;
       });
     }
@@ -2451,16 +2471,23 @@ export class AssemblyTreeController {
         <div style="font-size: 8.5px; font-weight: 700; color: #0369a1; font-family: monospace; line-height: 1.1; margin-top: 1px;" title="${node.dwgNo}">${node.dwgNo}</div>
       ` : '';
 
+      // Assembly Level: 0 = the PD being viewed, 1 = child PDs in its drawing's BOM, 2 = their children, ... (a
+      // standard part (10-digit code) belongs to its parent PD, so it carries no level of its own)
+      const lvl = Math.max(0, (node.depth || 0) - (this._levelOffset || 0));
+      const levelBadgeHtml = (isRaw || node.isVirtual) ? '' : `
+        <span class="tree-level-badge" title="Assembly Level ${lvl}" style="position: absolute; top: -9px; left: 8px; padding: 0 7px; height: 16px; line-height: 16px; border-radius: 8px; background: ${lvl === 0 ? '#0f172a' : '#2563eb'}; color: #ffffff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact;">Level ${lvl}</span>`;
+
       nodesHtml += `
         <div class="assembly-node-card ${blinkClass}" data-node-key="${node.nodeKey}" data-wo-id="${node.id}" data-is-raw="${isRaw}" data-parent-wo-id="${node.parentWoId || ''}" style="position: absolute; left: ${node.x}px; top: ${node.y}px; width: ${NODE_WIDTH}px; height: ${NODE_HEIGHT}px; background: ${bgGradient}; border: 2px solid ${borderColor}; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.15); cursor: pointer; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; user-select: none; transition: transform 0.2s, box-shadow 0.2s;" title="${isRaw ? `คลิกเพื่อดูรายการวัสดุและชิ้นส่วนประกอบ: ${node.partName}` : `คลิกเพื่อดูรายละเอียดขั้นตอนและแผนการผลิต: ${node.id}`}">
+          ${levelBadgeHtml}
           <div style="font-weight: 900; font-size: 13px; color: #000000; letter-spacing: 0.2px; text-transform: uppercase;">${cardTitle}</div>
           ${cardDwg}
           <div style="font-size: 9.5px; font-weight: 700; color: #334155; margin-top: 2px; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${node.partName}">
             ${node.partName}
           </div>
-          <div style="font-size: 8.5px; font-weight: 600; color: ${statusTextColor}; margin-top: 2px; text-transform: uppercase;">
+          ${(!isRaw && node.visual === 'done') ? '' : `<div style="font-size: 8.5px; font-weight: 600; color: ${statusTextColor}; margin-top: 2px; text-transform: uppercase;">
             ${node.stepNames}
-          </div>
+          </div>`}
           ${expandBtnHtml}
         </div>
       `;

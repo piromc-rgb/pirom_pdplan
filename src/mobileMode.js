@@ -58,8 +58,11 @@ export class MobileModeController {
         <button type="button" id="mm-back" style="border:none;background:rgba(255,255,255,0.15);color:#fff;font-size:18px;width:36px;height:36px;border-radius:8px;">‹</button>
         <div id="mm-title" style="flex:1;min-width:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
         <button type="button" id="mm-search" title="ค้นหา PD / สแกน QR Code" style="border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button>
+        <button type="button" id="mm-refresh" title="ดึงข้อมูลล่าสุด" aria-label="ดึงข้อมูลล่าสุด" style="border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;font-size:18px;line-height:1;">⟳</button>
+        <button type="button" id="mm-save" title="Save ขึ้น Cloud" aria-label="Save ขึ้น Cloud" style="display:none;border:none;background:rgba(255,255,255,0.15);color:#fff;width:36px;height:36px;border-radius:8px;font-size:18px;line-height:1;">💾</button>
         <button type="button" id="mm-exit" style="border:none;background:rgba(255,255,255,0.15);color:#fff;font-size:12px;font-weight:700;padding:0 10px;height:36px;border-radius:8px;">✕ ออก</button>
       </div>
+      <div id="mm-stamp" style="flex:0 0 auto;display:none;padding:3px 12px;background:#e2e8f0;color:#475569;font-size:11px;text-align:right;"></div>
       <div id="mm-body" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 24px;"></div>`;
     document.body.appendChild(el);
     // The desktop layout is wider than a phone and would stretch the viewport: hide it while Mobile Mode is on
@@ -73,6 +76,100 @@ export class MobileModeController {
     this.backBtn.addEventListener('click', () => this.back());
     el.querySelector('#mm-exit').addEventListener('click', () => this.exit());
     el.querySelector('#mm-search').addEventListener('click', () => this.openSearch());
+    el.querySelector('#mm-refresh').addEventListener('click', () => this.refreshData());
+    el.querySelector('#mm-save').addEventListener('click', () => this.commitPlan());
+  }
+
+  // "ข้อมูลแผน ณ ..." line: when the plan on screen was last read from the Cloud
+  updateStamp() {
+    const line = this.el.querySelector('#mm-stamp');
+    const at = this.state.storageSync && this.state.storageSync.lastSyncTime;
+    const d = at ? new Date(at) : null;
+    const ok = d && !isNaN(d.getTime());
+    const data = ok ? `ข้อมูลแผน ณ ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : '';
+    const text = [this.saveNote(), data].filter(Boolean).join(' · ');
+    line.style.display = text ? 'block' : 'none';
+    line.textContent = text;
+  }
+
+  // Sends the plan to the Cloud and keeps the result for the Terminal's Save bar. Until it succeeds the change
+  // counts as unsaved, so the background reload of a newer Cloud plan does not wipe it.
+  async commitPlan() {
+    const s = this.state;
+    const sync = s.storageSync;
+    if (!sync || typeof sync.pushToCloud !== 'function') { s.savePlanToFile?.(true); return; }
+    const run = (this._saveRun || 0) + 1;
+    this._saveRun = run;
+    sync.hasUnsavedChanges = true;
+    this._saveState = 'saving';
+    this.updateSaveBar();
+    let result = 'saved';
+    try {
+      if ((await sync.pushToCloud(s.buildPlanPayload(false), true, false, true)) === false) result = 'declined';
+    } catch (e) {
+      console.warn('Mobile plan save failed:', e);
+      result = 'failed';
+    }
+    if (run !== this._saveRun) return; // a newer save reports instead
+    this._saveState = result;
+    this._savedAt = new Date();
+    this.updateSaveBar();
+    if (result === 'failed') this.showStepToast('⚠️ บันทึกขึ้น Cloud ไม่สำเร็จ กด Save อีกครั้ง');
+  }
+
+  // Work Center Terminal screens show 💾 where the other screens show "✕ ออก"; its colour and the line under the
+  // header tell whether the last change reached the Cloud
+  updateSaveBar() {
+    const btn = this.el.querySelector('#mm-save');
+    const exit = this.el.querySelector('#mm-exit');
+    if (!btn || !exit) return;
+    const cur = this.stack && this.stack[this.stack.length - 1];
+    const onTerminal = Boolean(cur && (cur.screen === 'terminal' || cur.screen === 'terminal-job'));
+    btn.style.display = onTerminal ? '' : 'none';
+    exit.style.display = onTerminal ? 'none' : '';
+    const unsaved = Boolean(this.state.storageSync && this.state.storageSync.hasUnsavedChanges);
+    const state = this._saveState || (unsaved ? 'unsaved' : 'idle');
+    btn.textContent = state === 'saving' ? '⏳' : '💾';
+    btn.disabled = state === 'saving';
+    btn.style.background = { failed: '#dc2626', declined: '#d97706', unsaved: '#d97706', saved: '#16a34a' }[state] || 'rgba(255,255,255,0.15)';
+    this.updateStamp();
+  }
+
+  // Text about the last save, for the line under the header (Terminal screens only)
+  saveNote() {
+    const cur = this.stack && this.stack[this.stack.length - 1];
+    if (!cur || (cur.screen !== 'terminal' && cur.screen !== 'terminal-job')) return '';
+    const t = this._savedAt ? `${pad2(this._savedAt.getHours())}:${pad2(this._savedAt.getMinutes())}` : '';
+    return {
+      saving: '⏳ กำลังบันทึก...',
+      saved: `✓ บันทึกขึ้น Cloud แล้ว ${t}`,
+      failed: '⚠️ ส่งไม่ถึง Cloud กด 💾 อีกครั้ง',
+      declined: '⚠️ ไม่ได้บันทึก: มีแผนใหม่กว่าจากเครื่องอื่น'
+    }[this._saveState] || (this.state.storageSync && this.state.storageSync.hasUnsavedChanges ? '⚠️ ยังไม่บันทึก' : '');
+  }
+
+  // Refresh button: read Plan.json and the Status Overview again without leaving the current screen
+  async refreshData() {
+    const sync = this.state.storageSync;
+    if (!sync || this._refreshing) return;
+    if (sync.hasUnsavedChanges && !window.confirm('มีการแก้ไขที่ยังไม่ Save ถ้าดึงข้อมูลใหม่ การแก้ไขนี้จะหาย ต้องการดึงต่อไหม?')) return;
+    const btn = this.el.querySelector('#mm-refresh');
+    this._refreshing = true;
+    btn.disabled = true;
+    btn.textContent = '⏳';
+    try {
+      const ok = await sync.pullFromCloud(false, { auto: true });
+      if (ok && typeof sync.checkStatusOverviewUpdate === 'function') await sync.checkStatusOverviewUpdate();
+      this.render();
+      this.showStepToast(ok ? '✓ ดึงข้อมูลล่าสุดแล้ว' : '⚠️ ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง');
+    } catch (e) {
+      console.warn('Mobile refresh failed:', e);
+      this.showStepToast('⚠️ ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง');
+    } finally {
+      this._refreshing = false;
+      btn.disabled = false;
+      btn.textContent = '⟳';
+    }
   }
 
   enter() {
@@ -99,6 +196,7 @@ export class MobileModeController {
   back() { if (this.stack.length > 1) { this.stack.pop(); this.render(true); } }
 
   render(resetScroll = false) {
+    this.updateSaveBar();
     const cur = this.stack[this.stack.length - 1];
     this.backBtn.style.visibility = this.stack.length > 1 ? 'visible' : 'hidden';
     const scroll = this.body.scrollTop;
@@ -127,7 +225,7 @@ export class MobileModeController {
       </div>
       <div class="mm-mode-btn" data-mode="terminal" style="background:#fff;border-radius:14px;padding:22px 16px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
         <div style="font-size:30px;">🖥️</div>
-        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Work Center Terminal</div>
+        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Terminal</div>
         <div style="font-size:12.5px;color:#64748b;margin-top:4px;">เลือกสถานี ดู Active Queue และบันทึกเวลาเริ่ม/หยุด/จบงาน</div>
       </div>
     `;
@@ -146,7 +244,7 @@ export class MobileModeController {
 
   renderTerminal(cur = {}) {
     const s = this.state;
-    this.title.textContent = 'Work Center Terminal';
+    this.title.textContent = 'Terminal';
     const highlightId = cur.highlightJobId;
     const machines = this.getTerminalMachines();
     if (machines.length && !machines.includes(s.kioskMachine)) s.kioskMachine = machines[0];
@@ -240,7 +338,7 @@ export class MobileModeController {
       const newOrder = [...others.slice(0, idx), jobId, ...others.slice(idx)];
       const moved = s.reorderMachineQueue(machine, newOrder);
       if (moved) {
-        if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+        this.commitPlan();
         this.showStepToast(`🔀 ย้ายไปคิวที่ ${pos} แล้ว`);
       } else {
         this.showStepToast(`ℹ️ อยู่คิวที่ ${pos} อยู่แล้ว`);
@@ -298,7 +396,7 @@ export class MobileModeController {
     `;
     const act = (status, reason) => {
       s.updateJobStatus(job.id, status, reason);
-      if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+      this.commitPlan();
       this.showStepToast(`✓ ${status}`);
       this.render(false);
     };
@@ -335,7 +433,7 @@ export class MobileModeController {
       const reason = box.querySelector('#mm-tp-reason').value;
       const s = this.state;
       s.updateJobStatus(jobId, 'Paused', reason);
-      if (typeof s.savePlanToFile === 'function') s.savePlanToFile(true);
+      this.commitPlan();
       close();
       this.showStepToast('⏸️ บันทึกการหยุดงานแล้ว');
       this.render(false);
@@ -493,8 +591,8 @@ export class MobileModeController {
       const wc = s.workCenters[m] || {};
       const hpd = wc.workHoursPerDay !== undefined ? wc.workHoursPerDay : 8;
       const util = s.getMachineOEE(m).util || 0;
-      // Same as the Gantt row labels: yellow 0-50%, green 50-75%, red from 75% up
-      const color = 'linear-gradient(to right, #facc15 0 50%, #16a34a 50% 75%, #dc2626 75% 100%)';
+      // Same as the Gantt row labels, 25% each: yellow, green, light red, dark red
+      const color = 'linear-gradient(to right, #facc15 0 25%, #16a34a 25% 50%, #f87171 50% 75%, #991b1b 75% 100%)';
       return `<div class="mm-wc" data-m="${esc(m)}" style="background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
           <span style="font-size:15px;font-weight:700;">${esc(s.getMachineDisplayName(m))}</span>
@@ -805,12 +903,13 @@ export class MobileModeController {
 
     const job = (s.scheduledJobs || []).find(j => (j.woId || j.id) === pdId && j.stepNum === stepNum);
     if (job) {
+      if (job.machine !== newMachine) job.manualMachine = true;
       job.machine = newMachine;
       job.originalMachine = newMachine;
     } else {
       const wo = (s.workOrders || []).find(w => w.id === pdId);
       const step = wo && wo.steps && wo.steps.find(st => st.stepNum === stepNum);
-      if (step) step.machine = newMachine;
+      if (step && step.machine !== newMachine) { step.machine = newMachine; step.manualMachine = true; }
     }
     // Saving only a machine change must not pin the status by hand
     const jobDone = Boolean(job && job.status === 'Completed');

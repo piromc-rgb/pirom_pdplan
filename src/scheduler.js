@@ -275,6 +275,24 @@ export class Scheduler {
     return m.startsWith('DEB01') || m === 'DEB011' || m === 'DEB012' || m === 'DEB013' || m === 'DEB014' || n.includes('เชื่อม') || n.includes('weld');
   }
 
+  // PD that makes `matCode` for the parent, chosen like the PD detail window does (a drawing can have several PDs: the
+  // closest one numbered after the parent). Returns '' when the Status Overview drawing map does not know the code.
+  static pickChildPd(dwgToPdMap, matCode, parentWoId, options = {}) {
+    const entry = dwgToPdMap ? dwgToPdMap[matCode] : null;
+    if (!entry || !entry.pdId) return '';
+    const st = options.state || (typeof window !== 'undefined' ? window.state : null);
+    if (st && st.dwgToPdMap === dwgToPdMap && typeof st.getChildPdIdForMat === 'function') {
+      return st.getChildPdIdForMat(matCode, parentWoId) || entry.pdId;
+    }
+    return entry.pdId;
+  }
+
+  // A link the parent's BOM does not back (see State.isLinkOutsideBom)
+  static isStaleChildLink(parentWoId, childWoId, options = {}, link = null) {
+    const st = options.state || (typeof window !== 'undefined' ? window.state : null);
+    return Boolean(st && typeof st.isLinkOutsideBom === 'function' && st.isLinkOutsideBom(parentWoId, childWoId, link));
+  }
+
   static getChildWoIds(parentWoId, options = {}) {
     if (!parentWoId) return [];
     const children = new Set();
@@ -317,7 +335,7 @@ export class Scheduler {
           const link = assemblyLinks[i];
           const fromWo = (link.from || '').split('-')[0];
           const toWo = (link.to || '').split('-')[0];
-          if (toWo && fromWo && toWo !== fromWo) {
+          if (toWo && fromWo && toWo !== fromWo && !Scheduler.isStaleChildLink(toWo, fromWo, options, link)) {
             let list = lMap.get(toWo);
             if (!list) {
               list = [];
@@ -372,9 +390,12 @@ export class Scheduler {
       for (let i = 0; i < mats.length; i++) {
         const matCode = String(mats[i].mat || '').trim();
         if (!matCode) continue;
-        if (dwgToPdMap[matCode]?.pdId) {
-          const cId = dwgToPdMap[matCode].pdId;
-          if (cId !== parentWoId) children.add(cId);
+        const mappedPd = Scheduler.pickChildPd(dwgToPdMap, matCode, parentWoId, options);
+        if (mappedPd) {
+          // The Status Overview knows this part: its PD is the child. Matching other jobs by drawing number
+          // would also pull in older PDs of the same drawing.
+          if (mappedPd !== parentWoId) children.add(mappedPd);
+          continue;
         }
         if (options._dwgJobMap) {
           const matchWoId = options._dwgJobMap.get(matCode);
@@ -409,6 +430,11 @@ export class Scheduler {
   static isInParentPdRange(childWoId, parentWoId, options = {}) {
     const summary = options.projectPrioritySummary || (typeof window !== 'undefined' && window.state?.projectPrioritySummary);
     if (!summary) return true;
+    // Same rule as the Assembly Tree / PD window (all ranges of the parent's Priority in its project)
+    const st = options.state || (typeof window !== 'undefined' ? window.state : null);
+    if (st && st.projectPrioritySummary === summary && typeof st.isChildOutsideParentSummaryRange === 'function') {
+      return !st.isChildOutsideParentSummaryRange(parentWoId, childWoId);
+    }
     if (!options._pdRanges) {
       const ranges = [];
       Object.values(summary).forEach(arr => (Array.isArray(arr) ? arr : []).forEach(r => {
@@ -436,18 +462,18 @@ export class Scheduler {
 
     if (!Scheduler.isInParentPdRange(childWoId, parentWoId, options)) return false;
 
-    const hasLink = assemblyLinks.some(l => {
+    const link = assemblyLinks.find(l => {
       const f = (l.from || '').split('-')[0];
       const t = (l.to || '').split('-')[0];
       return f === childWoId && t === parentWoId;
     });
-    if (hasLink) return true;
+    if (link && !Scheduler.isStaleChildLink(parentWoId, childWoId, options, link)) return true;
 
     const mats = planMaterials[parentWoId] || [];
     for (const item of mats) {
       const matCode = String(item.mat || '').trim();
       if (!matCode) continue;
-      if (dwgToPdMap[matCode]?.pdId === childWoId) return true;
+      if (Scheduler.pickChildPd(dwgToPdMap, matCode, parentWoId, options) === childWoId) return true;
       if (matCode === childWoId) return true;
     }
 
