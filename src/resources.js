@@ -2599,7 +2599,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     const fmtMin = (m) => m === null ? '–' : m.toFixed(1);
     const perfColor = (pct) => pct === null ? '#64748b' : pct >= 100 ? '#16a34a' : pct >= 80 ? '#d97706' : '#dc2626';
     const perfText = (pct) => pct === null ? '–' : `${pct}%`;
-    const colCount = editMode ? 9 : 8;
+    const colCount = editMode ? 10 : 9;
 
     const rows = jobs.map(({ job, totals }) => {
       const setupStdMin = job.setupMinutes || 0;
@@ -2608,7 +2608,8 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       const runStdMin = (job.cycleMinutes || 0) * (job.qty || 1);
       const runRealMin = totals.actualRunMin || 0;
       const runPct = runStdMin > 0 && runRealMin > 0 ? Math.round((runStdMin / runRealMin) * 100) : null;
-      return { job, setupStdMin, setupRealMin, setupPct, runStdMin, runRealMin, runPct, cycleCount: totals.cycleCount };
+      const pause = this.state.getJobPauseBreakdown(job);
+      return { job, setupStdMin, setupRealMin, setupPct, runStdMin, runRealMin, runPct, cycleCount: totals.cycleCount, pauseTotalMin: pause.totalMin, pauseByReason: pause.byReason };
     });
 
     const overlay = document.createElement('div');
@@ -2642,6 +2643,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.runStdMin)}</td>
           <td style="padding:7px 8px;text-align:right;">${runRealCell}</td>
           <td style="padding:7px 8px;text-align:right;font-weight:700;color:${perfColor(r.runPct)};">${perfText(r.runPct)}</td>
+          <td class="pause-delay-cell" data-job-id="${esc(r.job.id)}" style="padding:7px 8px;text-align:right;font-family:monospace;${r.pauseTotalMin > 0 ? 'color:#dc2626;cursor:pointer;text-decoration:underline dotted;' : 'color:#94a3b8;'}" title="${r.pauseTotalMin > 0 ? 'ดับเบิลคลิกเพื่อดูรายละเอียดสาเหตุ' : ''}">${r.pauseTotalMin > 0 ? r.pauseTotalMin.toFixed(1) : '–'}</td>
           ${actionCell}
         </tr>`;
       }).join('');
@@ -2666,6 +2668,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
                 <th style="padding:7px 8px;text-align:right;">Run Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Run Real (m)</th>
                 <th style="padding:7px 8px;text-align:right;">%Eff Run</th>
+                <th style="padding:7px 8px;text-align:right;">Pause/Delay (m)</th>
                 ${editMode ? '<th style="padding:7px 8px;text-align:right;"></th>' : ''}
               </tr>
             </thead>
@@ -2711,6 +2714,12 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
         this.showSetupRunReport(machine);
       }
     });
+    overlay.addEventListener('dblclick', (e) => {
+      const cell = e.target.closest('.pause-delay-cell');
+      if (!cell) return;
+      const row = rows.find(r => r.job.id === cell.dataset.jobId);
+      if (row && row.pauseTotalMin > 0) this.showPauseBreakdownPopup(row.job, row.pauseByReason);
+    });
     overlay.querySelector('#btn-close-setup-run-report').addEventListener('click', close);
     overlay.querySelector('#btn-cancel-setup-run-report').addEventListener('click', close);
     if (rows.length > 0) {
@@ -2720,8 +2729,57 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     }
   }
 
+  // Breakdown of a job's total Pause/Delay time by reason, opened by double-clicking its
+  // "Pause/Delay (m)" cell in the Setup/Run Performance popup.
+  showPauseBreakdownPopup(job, byReason) {
+    const old = document.getElementById('pause-breakdown-popup');
+    if (old) old.remove();
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const total = byReason.reduce((s, r) => s + r.min, 0);
+    const sorted = [...byReason].sort((a, b) => b.min - a.min);
+    const rowsHtml = sorted.map(r => `
+      <tr style="border-bottom:1px solid #e2e8f0;">
+        <td style="padding:6px 8px;">${esc(r.reason)}</td>
+        <td style="padding:6px 8px;text-align:right;font-family:monospace;">${r.min.toFixed(1)}</td>
+        <td style="padding:6px 8px;text-align:right;color:#64748b;">${total > 0 ? Math.round((r.min / total) * 100) : 0}%</td>
+      </tr>`).join('');
+    const overlay = document.createElement('div');
+    overlay.id = 'pause-breakdown-popup';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);z-index:100003;display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.innerHTML = `
+      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:420px;width:100%;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
+        <div style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid #e2e8f0;">
+          <div>
+            <div style="font-size:14px;font-weight:700;">⏸️ Pause/Delay: ${esc(job.woId || job.id)}${job.stepNum ? ` [${job.stepNum}]` : ''}</div>
+            <div style="color:#64748b;font-size:11px;margin-top:3px;">รวม ${total.toFixed(1)} นาที แยกตามสาเหตุ</div>
+          </div>
+          <button type="button" id="btn-close-pause-breakdown" style="border:none;background:transparent;font-size:18px;cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:10px 18px;overflow:auto;flex:1;">
+          <table style="width:100%;border-collapse:collapse;text-align:left;">
+            <thead>
+              <tr style="border-bottom:1.5px solid #cbd5e1;font-weight:700;color:#0f172a;">
+                <th style="padding:6px 8px;">สาเหตุ</th>
+                <th style="padding:6px 8px;text-align:right;">นาที</th>
+                <th style="padding:6px 8px;text-align:right;">%</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+        <div style="padding:10px 18px 14px;display:flex;justify-content:flex-end;border-top:1px solid #e2e8f0;">
+          <button type="button" id="btn-close-pause-breakdown-footer" style="padding:6px 16px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">Close</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector('#btn-close-pause-breakdown').addEventListener('click', close);
+    overlay.querySelector('#btn-close-pause-breakdown-footer').addEventListener('click', close);
+  }
+
   exportSetupRunReportToCSV(machine, rows) {
-    const headers = ['pd_id', 'step', 'part_name', 'setup_std_time', 'setup_real_time', '%setup', 'run_std_time', 'run_real_time', '%run'];
+    const headers = ['pd_id', 'step', 'part_name', 'setup_std_time', 'setup_real_time', '%setup', 'run_std_time', 'run_real_time', '%run', 'pause_delay_time'];
     const csvRows = rows.map(r => [
       r.job.woId || r.job.id,
       r.job.stepNum || '',
@@ -2731,7 +2789,8 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       r.setupPct === null ? '' : r.setupPct,
       r.runStdMin.toFixed(1),
       r.runRealMin.toFixed(1),
-      r.runPct === null ? '' : r.runPct
+      r.runPct === null ? '' : r.runPct,
+      r.pauseTotalMin.toFixed(1)
     ]);
     const csvContent = [
       headers.join(','),

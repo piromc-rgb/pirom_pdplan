@@ -419,7 +419,8 @@ export class MobileModeController {
       ['ใบมีด/เครื่องมือ CNC เสียหาย', 'ใบมีด/เครื่องมือ CNC เสียหาย'],
       ['วัตถุดิบขาด / ล่าช้า', 'วัตถุดิบขาด / ล่าช้า'],
       ['เครื่องจักรขัดข้อง', 'เครื่องจักรขัดข้อง'],
-      ['รอ QC ตรวจสอบ/อนุมัติ', 'รอ QC ตรวจสอบ/อนุมัติ']
+      ['รอ QC ตรวจสอบ/อนุมัติ', 'รอ QC ตรวจสอบ/อนุมัติ'],
+      ['เคลื่อนย้ายงาน', 'เคลื่อนย้ายงาน']
     ];
     const optsHtml = REASONS.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
     box.innerHTML = `<div style="width:100%;background:#fff;padding:14px 12px 18px;border-radius:14px 14px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.3);">

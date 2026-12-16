@@ -2029,6 +2029,18 @@ class CentralState {
       } else if (newStatus === 'Completed') {
         if (last && last.runStart && !last.runEnd) last.runEnd = Date.now();
       }
+
+      // Pause/Delay history: each entry { reason, start, end } in wall-clock ms. Opened when the job
+      // is paused (reason comes from the Pause sheet), closed when it resumes (Setup/Running pressed
+      // again) or is otherwise moved off 'Paused'. getJobPauseBreakdown() sums these per reason.
+      if (!job.pauseHistory) job.pauseHistory = [];
+      if (newStatus === 'Paused') {
+        job.pauseHistory.push({ reason: delayReason || '(ไม่ระบุสาเหตุ)', start: Date.now(), end: null });
+      } else if (job.status === 'Paused') {
+        const lastPause = job.pauseHistory[job.pauseHistory.length - 1];
+        if (lastPause && !lastPause.end) lastPause.end = Date.now();
+      }
+
       job.status = newStatus;
       job.delayReason = delayReason;
       this.followManualOpStatus(job, newStatus);
@@ -2146,6 +2158,23 @@ class CentralState {
       if (c.runStart && c.runEnd) { actualRunMin += (c.runEnd - c.runStart) / 60000; lastActivityAt = c.runEnd; }
     });
     return { actualSetupMin, actualRunMin, cycleCount, lastActivityAt };
+  }
+
+  // Sums a job's Pause/Delay history (set by updateJobStatus) into a total and a per-reason
+  // breakdown, for the "Pause/Delay (m)" column and its detail popup in the Setup/Run report.
+  getJobPauseBreakdown(job) {
+    const entries = job.pauseHistory || [];
+    let totalMin = 0;
+    const byReason = new Map();
+    entries.forEach(p => {
+      if (p.start && p.end) {
+        const min = (p.end - p.start) / 60000;
+        totalMin += min;
+        const key = p.reason || '(ไม่ระบุสาเหตุ)';
+        byReason.set(key, (byReason.get(key) || 0) + min);
+      }
+    });
+    return { totalMin, byReason: [...byReason.entries()].map(([reason, min]) => ({ reason, min })) };
   }
 
   // UI state for the Kiosk / Mobile Terminal's Setup/Run cycle buttons: of the MAX_SETUP_RUN_CYCLES

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="https://mie-solutions.com/wp-content/themes/mie/favicon-32x32.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CHAKEN Planing V5.259 - Production Scheduling Command Center</title>
+    <title>CHAKEN Planing V5.260 - Production Scheduling Command Center</title>
     <!-- Import Google Fonts: Inter and Orbitron for industrial/high-tech UI -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -929,12 +929,13 @@
 
             <!-- Pause Reason Modal Selector (Simulated inside the card) -->
             <div id="kiosk-pause-reasons" class="pause-box hidden">
-              <label for="pause-reason-select">Select Delay Reason:</label>
+              <label for="pause-reason-select">เลือกสาเหตุการหยุด:</label>
               <select id="pause-reason-select">
-                <option value="Tool Breakage">CNC Tool Breakage</option>
-                <option value="Material Shortage">Material Shortage / Delay</option>
-                <option value="Machine Malfunction">Laser Nozzle Calibration</option>
-                <option value="Awaiting QC Approval">Awaiting QC Inspector</option>
+                <option value="ใบมีด/เครื่องมือ CNC เสียหาย">ใบมีด/เครื่องมือ CNC เสียหาย</option>
+                <option value="วัตถุดิบขาด / ล่าช้า">วัตถุดิบขาด / ล่าช้า</option>
+                <option value="เครื่องจักรขัดข้อง">เครื่องจักรขัดข้อง</option>
+                <option value="รอ QC ตรวจสอบ/อนุมัติ">รอ QC ตรวจสอบ/อนุมัติ</option>
+                <option value="เคลื่อนย้ายงาน">เคลื่อนย้ายงาน</option>
               </select>
               <button id="kiosk-btn-confirm-pause" class="btn btn-danger-small">Confirm Pause</button>
             </div>
