@@ -755,8 +755,11 @@ export class MobileModeController {
         when = `<div style="font-size:11.5px;color:#64748b;margin-top:2px;">${pad2(a.getDate())}/${pad2(a.getMonth() + 1)} ${pad2(a.getHours())}:${pad2(a.getMinutes())}-${pad2(b.getHours())}:${pad2(b.getMinutes())}</div>`;
       }
       const mins = Number(r.estHours) > 0 ? Math.round(r.estHours * 60) : 0;
+      // Step title uses the Work Center's own name (from Work Center setup), not the operation's
+      // Operation Name field, since the two can drift apart (e.g. re-routed to a different machine).
+      const wcName = s.workCenters?.[r.machine]?.name || r.name || r.machine || '';
       return `<div class="mm-step" data-step="${esc(r.stepNum)}" style="padding:8px 0;border-top:1px solid #e2e8f0;cursor:pointer;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b style="font-size:13px;">${esc(r.stepNum)} · ${esc(r.name)}</b>${opChip(r)}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b style="font-size:13px;">${esc(r.stepNum)} · ${esc(wcName)}</b>${opChip(r)}</div>
         <div style="font-size:12px;color:#475569;margin-top:2px;">${esc(s.getMachineDisplayName(r.machine) || r.machine || '')}${mins ? ` · ${mins} นาที` : ''} <span style="color:#94a3b8;">✎</span></div>${when}</div>`;
     }).join('');
 
