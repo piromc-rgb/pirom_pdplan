@@ -416,16 +416,16 @@ export class MobileModeController {
     box.id = 'mm-step-sheet';
     box.style.cssText = 'position:absolute;inset:0;z-index:6;background:rgba(15,23,42,0.55);display:flex;align-items:flex-end;';
     const REASONS = [
-      ['Tool Breakage', 'CNC Tool Breakage'],
-      ['Material Shortage', 'Material Shortage / Delay'],
-      ['Machine Malfunction', 'Machine Malfunction'],
-      ['Awaiting QC Approval', 'Awaiting QC Approval']
+      ['ใบมีด/เครื่องมือ CNC เสียหาย', 'ใบมีด/เครื่องมือ CNC เสียหาย'],
+      ['วัตถุดิบขาด / ล่าช้า', 'วัตถุดิบขาด / ล่าช้า'],
+      ['เครื่องจักรขัดข้อง', 'เครื่องจักรขัดข้อง'],
+      ['รอ QC ตรวจสอบ/อนุมัติ', 'รอ QC ตรวจสอบ/อนุมัติ']
     ];
     const optsHtml = REASONS.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
     box.innerHTML = `<div style="width:100%;background:#fff;padding:14px 12px 18px;border-radius:14px 14px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.3);">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><b style="font-size:15px;">⏸️ ระบุเหตุผลการหยุด/ดีเลย์</b><button type="button" id="mm-tp-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
       <select id="mm-tp-reason" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;">${optsHtml}</select>
-      <button type="button" id="mm-tp-confirm" style="width:100%;margin-top:14px;border:none;background:#dc2626;color:#fff;font-weight:700;font-size:14px;border-radius:8px;padding:12px;">Confirm Pause</button>
+      <button type="button" id="mm-tp-confirm" style="width:100%;margin-top:14px;border:none;background:#dc2626;color:#fff;font-weight:700;font-size:14px;border-radius:8px;padding:12px;">ยืนยันหยุดงาน</button>
     </div>`;
     this.el.appendChild(box);
     const close = () => this.closeStepSheet();
