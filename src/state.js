@@ -2153,9 +2153,15 @@ class CentralState {
     }
     if (!cycles || cycles.length === 0) return { actualSetupMin: null, actualRunMin: null, cycleCount: 0, lastActivityAt: null };
     let actualSetupMin = 0, actualRunMin = 0, cycleCount = 0, lastActivityAt = null;
+    // Time spent paused is not Setup or Run time. Cycles typed in by hand (manual) already are net figures.
+    const workedMin = (c, from, to) => {
+      const paused = c.manual ? 0 : (job.pauseHistory || []).reduce((sum, p) =>
+        sum + (p.start ? Math.max(0, Math.min(to, p.end || to) - Math.max(from, p.start)) : 0), 0);
+      return Math.max(0, to - from - paused) / 60000;
+    };
     cycles.forEach(c => {
-      if (c.setupStart && c.runStart) { actualSetupMin += (c.runStart - c.setupStart) / 60000; cycleCount++; }
-      if (c.runStart && c.runEnd) { actualRunMin += (c.runEnd - c.runStart) / 60000; lastActivityAt = c.runEnd; }
+      if (c.setupStart && c.runStart) { actualSetupMin += workedMin(c, c.setupStart, c.runStart); cycleCount++; }
+      if (c.runStart && c.runEnd) { actualRunMin += workedMin(c, c.runStart, c.runEnd); lastActivityAt = c.runEnd; }
     });
     return { actualSetupMin, actualRunMin, cycleCount, lastActivityAt };
   }

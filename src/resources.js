@@ -2706,7 +2706,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
         const runEnd = Date.now();
         const runStart = runEnd - newRunMin * 60000;
         const setupStart = runStart - newSetupMin * 60000;
-        job.setupCycles = [{ setupStart, runStart, runEnd }];
+        job.setupCycles = [{ setupStart, runStart, runEnd, manual: true }];
         delete job.actualSetupStartAt;
         delete job.actualRunStartAt;
         delete job.actualCompletedAt;
