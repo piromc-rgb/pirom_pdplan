@@ -2660,10 +2660,10 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
                 <th style="padding:7px 8px;">Part Name</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Real (m)</th>
-                <th style="padding:7px 8px;text-align:right;">%Setup</th>
+                <th style="padding:7px 8px;text-align:right;">%Eff Setup</th>
                 <th style="padding:7px 8px;text-align:right;">Run Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Run Real (m)</th>
-                <th style="padding:7px 8px;text-align:right;">%Run</th>
+                <th style="padding:7px 8px;text-align:right;">%Eff Run</th>
                 ${editMode ? '<th style="padding:7px 8px;text-align:right;"></th>' : ''}
               </tr>
             </thead>
