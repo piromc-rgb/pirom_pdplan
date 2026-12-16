@@ -2581,10 +2581,14 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
   // Per-PD Setup/Run actual-vs-planned detail for one Work Center (double click a row in
   // "Work Center Load & OEE"). Same Completed-jobs-with-actual-timestamps filter as
   // getMachineSetupRunPerformance(), so the rows here explain that aggregate %Setup/%Run.
-  showSetupRunReport(machine) {
+  // editingJobId: id of the one row currently showing editable Real Setup/Run inputs (EDIT mode only).
+  // Editing rewrites actualRunStartAt/actualCompletedAt relative to the existing actualSetupStartAt anchor,
+  // so a corrected row still feeds getMachineSetupRunPerformance() the same way a kiosk-captured one would.
+  showSetupRunReport(machine, editingJobId = null) {
     const old = document.getElementById('setup-run-report-popup');
     if (old) old.remove();
 
+    const editMode = this.isEditMode();
     const jobs = this.state.scheduledJobs
       .filter(j => j.machine === machine && j.status === 'Completed' && j.actualSetupStartAt && j.actualRunStartAt && j.actualCompletedAt)
       .sort((a, b) => b.actualCompletedAt - a.actualCompletedAt);
@@ -2593,6 +2597,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     const fmtMin = (m) => m === null ? '–' : m.toFixed(1);
     const perfColor = (pct) => pct === null ? '#64748b' : pct >= 100 ? '#16a34a' : pct >= 80 ? '#d97706' : '#dc2626';
     const perfText = (pct) => pct === null ? '–' : `${pct}%`;
+    const colCount = editMode ? 9 : 8;
 
     const rows = jobs.map(job => {
       const setupStdMin = job.setupMinutes || 0;
@@ -2608,24 +2613,42 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     overlay.id = 'setup-run-report-popup';
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);z-index:100002;display:flex;align-items:center;justify-content:center;padding:16px;';
     const tableRows = rows.length === 0
-      ? `<tr><td colspan="8" style="padding:20px;text-align:center;color:#94a3b8;">ยังไม่มี PD ที่ Completed ด้วย timestamp จริง (Start Setup/Start Run/Complete Job) บนเครื่องนี้</td></tr>`
-      : rows.map(r => `
+      ? `<tr><td colspan="${colCount}" style="padding:20px;text-align:center;color:#94a3b8;">ยังไม่มี PD ที่ Completed ด้วย timestamp จริง (Start Setup/Start Run/Complete Job) บนเครื่องนี้</td></tr>`
+      : rows.map(r => {
+        const isEditingRow = editMode && r.job.id === editingJobId;
+        const setupRealCell = isEditingRow
+          ? `<input type="number" class="edit-setup-real-input" min="0" step="0.1" value="${r.setupRealMin.toFixed(1)}" style="width:64px;text-align:right;padding:2px 4px;border:1px solid #cbd5e1;border-radius:4px;font-family:monospace;">`
+          : fmtMin(r.setupRealMin);
+        const runRealCell = isEditingRow
+          ? `<input type="number" class="edit-run-real-input" min="0" step="0.1" value="${r.runRealMin.toFixed(1)}" style="width:64px;text-align:right;padding:2px 4px;border:1px solid #cbd5e1;border-radius:4px;font-family:monospace;">`
+          : fmtMin(r.runRealMin);
+        const actionCell = !editMode ? '' : isEditingRow
+          ? `<td style="padding:7px 8px;text-align:right;white-space:nowrap;">
+              <button type="button" class="btn-save-setuprun" data-job-id="${esc(r.job.id)}" style="padding:3px 10px;border:none;border-radius:4px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;">💾 Save</button>
+              <button type="button" class="btn-cancel-setuprun-edit" style="padding:3px 8px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;margin-left:4px;">Cancel</button>
+            </td>`
+          : `<td style="padding:7px 8px;text-align:right;">
+              <button type="button" class="btn-edit-setuprun" data-job-id="${esc(r.job.id)}" style="padding:3px 10px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;">✏️ Edit</button>
+            </td>`;
+        return `
         <tr style="border-bottom:1px solid #e2e8f0;">
           <td style="padding:7px 8px;font-weight:700;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}</td>
           <td style="padding:7px 8px;">${esc(r.job.partName || '')}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupStdMin)}</td>
-          <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupRealMin)}</td>
+          <td style="padding:7px 8px;text-align:right;">${setupRealCell}</td>
           <td style="padding:7px 8px;text-align:right;font-weight:700;color:${perfColor(r.setupPct)};">${perfText(r.setupPct)}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.runStdMin)}</td>
-          <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.runRealMin)}</td>
+          <td style="padding:7px 8px;text-align:right;">${runRealCell}</td>
           <td style="padding:7px 8px;text-align:right;font-weight:700;color:${perfColor(r.runPct)};">${perfText(r.runPct)}</td>
-        </tr>`).join('');
+          ${actionCell}
+        </tr>`;
+      }).join('');
     overlay.innerHTML = `
-      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:980px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
+      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:${editMode ? 1100 : 980}px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
         <div style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid #e2e8f0;">
           <div>
             <div style="font-size:15px;font-weight:700;">📊 Setup / Run Performance: ${esc(this.state.getMachineDisplayName(machine))}</div>
-            <div style="color:#64748b;font-size:11px;margin-top:3px;">เทียบเวลาจริง (จากปุ่ม Start Setup / Start Run / Complete Job) กับแผน เฉพาะ PD ที่ Completed แล้ว (${rows.length} รายการ)</div>
+            <div style="color:#64748b;font-size:11px;margin-top:3px;">เทียบเวลาจริง (จากปุ่ม Start Setup / Start Run / Complete Job) กับแผน เฉพาะ PD ที่ Completed แล้ว (${rows.length} รายการ)${editMode ? ' · แก้ไข Real time ได้ (โหมด EDIT)' : ''}</div>
           </div>
           <button type="button" id="btn-close-setup-run-report" style="border:none;background:transparent;font-size:18px;cursor:pointer;">✕</button>
         </div>
@@ -2641,6 +2664,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
                 <th style="padding:7px 8px;text-align:right;">Run Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Run Real (m)</th>
                 <th style="padding:7px 8px;text-align:right;">%Run</th>
+                ${editMode ? '<th style="padding:7px 8px;text-align:right;"></th>' : ''}
               </tr>
             </thead>
             <tbody>${tableRows}</tbody>
@@ -2653,7 +2677,31 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       </div>`;
     document.body.appendChild(overlay);
     const close = () => overlay.remove();
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) { close(); return; }
+      const editBtn = e.target.closest('.btn-edit-setuprun');
+      if (editBtn) { this.showSetupRunReport(machine, editBtn.dataset.jobId); return; }
+      const cancelBtn = e.target.closest('.btn-cancel-setuprun-edit');
+      if (cancelBtn) { this.showSetupRunReport(machine); return; }
+      const saveBtn = e.target.closest('.btn-save-setuprun');
+      if (saveBtn) {
+        const jobId = saveBtn.dataset.jobId;
+        const job = this.state.scheduledJobs.find(j => j.id === jobId);
+        const row = saveBtn.closest('tr');
+        const setupInput = row.querySelector('.edit-setup-real-input');
+        const runInput = row.querySelector('.edit-run-real-input');
+        const newSetupMin = parseFloat(setupInput.value);
+        const newRunMin = parseFloat(runInput.value);
+        if (!job || !isFinite(newSetupMin) || newSetupMin < 0 || !isFinite(newRunMin) || newRunMin < 0) {
+          alert('กรุณาใส่ตัวเลขที่ถูกต้อง (>= 0)');
+          return;
+        }
+        job.actualRunStartAt = job.actualSetupStartAt + newSetupMin * 60000;
+        job.actualCompletedAt = job.actualRunStartAt + newRunMin * 60000;
+        this.state.notify();
+        this.showSetupRunReport(machine);
+      }
+    });
     overlay.querySelector('#btn-close-setup-run-report').addEventListener('click', close);
     overlay.querySelector('#btn-cancel-setup-run-report').addEventListener('click', close);
     if (rows.length > 0) {
