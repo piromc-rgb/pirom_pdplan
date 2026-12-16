@@ -3,6 +3,10 @@ import { Scheduler, getPriorityWeight, computeHybridFlow } from './scheduler.js'
 import { manualOpStatusMethods } from './manualOpStatus.js';
 import { isJobPriorityVisible, isJobProjectVisible, isJobPdRangeVisible } from './gantt.js';
 
+// Shop Floor Kiosk / mobile Work Center Terminal: how many Setup/Run cycles a job may go through
+// (e.g. re-fixturing partway through a run) before it must be marked Complete.
+export const MAX_SETUP_RUN_CYCLES = 3;
+
 class CentralState {
   constructor() {
     this.subscribers = [];
@@ -2002,17 +2006,28 @@ class CentralState {
     const idx = this.scheduledJobs.findIndex(j => j.id === jobId);
     if (idx !== -1) {
       const job = this.scheduledJobs[idx];
-      // Real wall-clock timestamps (Shop Floor Kiosk / mobile Work Center Terminal "Start Setup" /
-      // "Start Run" / "Complete Job" buttons) - set once each, never overwritten by a later pass
-      // through the same status (e.g. resuming Running after a Pause keeps the original run start),
-      // so actualSetup/RunMinutes below measure the whole Setup / Run phase including any pauses
-      // inside it. Feeds getMachineSetupRunPerformance()'s %Setup / %Run.
-      if (newStatus === 'Setup' && !job.actualSetupStartAt) {
-        job.actualSetupStartAt = Date.now();
-      } else if (newStatus === 'Running' && !job.actualRunStartAt) {
-        job.actualRunStartAt = Date.now();
-      } else if (newStatus === 'Completed' && !job.actualCompletedAt) {
-        job.actualCompletedAt = Date.now();
+      // Up to MAX_SETUP_RUN_CYCLES Setup/Run passes per job (e.g. a part re-fixtured partway
+      // through a run), each { setupStart, runStart, runEnd } in wall-clock ms, real timestamps from
+      // the Shop Floor Kiosk / mobile Work Center Terminal buttons. "Start Setup" closes the previous
+      // cycle's run (if still open) and opens a new one; "Start Run" starts the current cycle's run,
+      // or (no-op, so resuming Running after a Pause doesn't move it) just confirms it's already
+      // running; "Complete Job" closes the current cycle's run - a job may finish after using fewer
+      // than MAX_SETUP_RUN_CYCLES cycles. getJobSetupRunTotals() sums these for the whole job; feeds
+      // getMachineSetupRunPerformance()'s %Eff Setup / %Eff Run.
+      if (!job.setupCycles) job.setupCycles = [];
+      const cycles = job.setupCycles;
+      const last = cycles[cycles.length - 1];
+      if (newStatus === 'Setup') {
+        if (last && last.runStart && !last.runEnd) last.runEnd = Date.now();
+        if (!last || last.runEnd) cycles.push({ setupStart: Date.now(), runStart: null, runEnd: null });
+      } else if (newStatus === 'Running') {
+        if (!last || last.runEnd) {
+          cycles.push({ setupStart: Date.now(), runStart: Date.now(), runEnd: null });
+        } else if (!last.runStart) {
+          last.runStart = Date.now();
+        }
+      } else if (newStatus === 'Completed') {
+        if (last && last.runStart && !last.runEnd) last.runEnd = Date.now();
       }
       job.status = newStatus;
       job.delayReason = delayReason;
@@ -2116,6 +2131,53 @@ class CentralState {
   // timestamps. 100% = on plan, below 100% = took longer than planned. null = no data yet.
   // Weighted by minutes (not a plain average of percentages) so one long job isn't drowned out by
   // several short ones. Shown in the Work Center Load & OEE sidebar in place of the old single OEE%.
+  // Sums actual Setup / Run minutes for a job across however many Setup/Run cycles it used
+  // (see updateJobStatus), falling back to the single legacy actualSetupStartAt/actualRunStartAt/
+  // actualCompletedAt fields for jobs captured before cycles were tracked (pre-V5.256).
+  getJobSetupRunTotals(job) {
+    let cycles = job.setupCycles;
+    if ((!cycles || cycles.length === 0) && job.actualSetupStartAt && job.actualRunStartAt) {
+      cycles = [{ setupStart: job.actualSetupStartAt, runStart: job.actualRunStartAt, runEnd: job.actualCompletedAt || null }];
+    }
+    if (!cycles || cycles.length === 0) return { actualSetupMin: null, actualRunMin: null, cycleCount: 0, lastActivityAt: null };
+    let actualSetupMin = 0, actualRunMin = 0, cycleCount = 0, lastActivityAt = null;
+    cycles.forEach(c => {
+      if (c.setupStart && c.runStart) { actualSetupMin += (c.runStart - c.setupStart) / 60000; cycleCount++; }
+      if (c.runStart && c.runEnd) { actualRunMin += (c.runEnd - c.runStart) / 60000; lastActivityAt = c.runEnd; }
+    });
+    return { actualSetupMin, actualRunMin, cycleCount, lastActivityAt };
+  }
+
+  // UI state for the Kiosk / Mobile Terminal's Setup/Run cycle buttons: of the MAX_SETUP_RUN_CYCLES
+  // rows, only the current one is ever actionable, so the operator presses Setup->Run strictly in
+  // order per cycle and can't skip ahead - but may Complete after any cycle's Run has started.
+  getJobCycleState(job, blocked = false) {
+    const cycles = job.setupCycles || [];
+    const K = cycles.length;
+    const status = job.status;
+    const rows = [];
+    for (let n = 1; n <= MAX_SETUP_RUN_CYCLES; n++) {
+      const cyc = cycles[n - 1];
+      const done = Boolean(cyc && cyc.runEnd);
+      const current = n === K && !done;
+      // The next (not-yet-started) slot opens up as soon as the job is fresh (Scheduled) or the
+      // current cycle is Running - pressing its Setup or Run then closes the current cycle's run
+      // (see updateJobStatus) and starts this one, so "Start Setup 2" is how cycle 1 is closed out.
+      const isNextSlot = n === K + 1 && (status === 'Scheduled' || status === 'Running');
+      const setupEnabled = !blocked && isNextSlot;
+      const runEnabled = !blocked && (isNextSlot || (current && (status === 'Setup' || status === 'Paused')));
+      rows.push({ n, done, current, setupEnabled, runEnabled });
+    }
+    return {
+      rows,
+      cycleCount: K,
+      pauseEnabled: !blocked && (status === 'Setup' || status === 'Running'),
+      completeEnabled: !blocked && status === 'Running'
+    };
+  }
+
+  // Calculate machine's actual-vs-planned Setup/Run performance (sum of every Completed job's
+  // actual minutes across all its cycles, vs. that job's single planned Setup/Run time from the PD).
   getMachineSetupRunPerformance(machine) {
     if (!this._setupRunCache) {
       this._setupRunCache = new Map();
@@ -2124,12 +2186,11 @@ class CentralState {
       return this._setupRunCache.get(machine);
     }
 
-    const jobs = this.scheduledJobs.filter(j => j.machine === machine && j.status === 'Completed' && j.actualSetupStartAt && j.actualRunStartAt && j.actualCompletedAt);
+    const jobs = this.scheduledJobs.filter(j => j.machine === machine && j.status === 'Completed');
 
     let plannedSetupSum = 0, actualSetupSum = 0, plannedRunSum = 0, actualRunSum = 0;
     jobs.forEach(j => {
-      const actualSetupMin = (j.actualRunStartAt - j.actualSetupStartAt) / 60000;
-      const actualRunMin = (j.actualCompletedAt - j.actualRunStartAt) / 60000;
+      const { actualSetupMin, actualRunMin } = this.getJobSetupRunTotals(j);
       const plannedSetupMin = j.setupMinutes || 0;
       const plannedRunMin = (j.cycleMinutes || 0) * (j.qty || 1);
 

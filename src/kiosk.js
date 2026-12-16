@@ -16,9 +16,10 @@ export class KioskController {
     this.queueList = document.getElementById('kiosk-queue-list');
     this.activeJobBox = document.getElementById('kiosk-active-job-box');
     
-    // Timeclock controls
-    this.btnSetup = document.getElementById('kiosk-btn-setup');
-    this.btnRun = document.getElementById('kiosk-btn-run');
+    // Timeclock controls - MAX_SETUP_RUN_CYCLES rows of Setup/Run buttons (see state.js), plus
+    // one shared Pause and Complete button
+    this.btnSetupRows = [1, 2, 3].map(n => document.getElementById(`kiosk-btn-setup-${n}`));
+    this.btnRunRows = [1, 2, 3].map(n => document.getElementById(`kiosk-btn-run-${n}`));
     this.btnPause = document.getElementById('kiosk-btn-pause');
     this.btnComplete = document.getElementById('kiosk-btn-complete');
     
@@ -49,9 +50,10 @@ export class KioskController {
       this.selectedJobId = null; // Reset selection
     });
 
-    // Timeclock Button actions
-    this.btnSetup.addEventListener('click', () => this.executeAction('Setup', 'Setting up'));
-    this.btnRun.addEventListener('click', () => this.executeAction('Running'));
+    // Timeclock Button actions - every row's Setup/Run button drives the same single action;
+    // getJobCycleState() decides which row is actually clickable (only the current one is enabled)
+    this.btnSetupRows.forEach(btn => btn.addEventListener('click', () => this.executeAction('Setup', 'Setting up')));
+    this.btnRunRows.forEach(btn => btn.addEventListener('click', () => this.executeAction('Running')));
     this.btnPause.addEventListener('click', () => {
       this.pauseBox.classList.remove('hidden');
     });
@@ -288,8 +290,8 @@ export class KioskController {
           </div>
         </div>
       `;
-      this.btnSetup.disabled = true;
-      this.btnRun.disabled = true;
+      this.btnSetupRows.forEach(btn => { btn.disabled = true; btn.classList.remove('cycle-done'); });
+      this.btnRunRows.forEach(btn => { btn.disabled = true; btn.classList.remove('cycle-done'); });
       this.btnPause.disabled = true;
       this.btnComplete.disabled = true;
       return;
@@ -448,35 +450,26 @@ export class KioskController {
 
     // Disable clocking buttons if BLOCKED by routing sequence
     if (isBlocked) {
-      this.btnSetup.disabled = true;
-      this.btnRun.disabled = true;
+      this.btnSetupRows.forEach(btn => { btn.disabled = true; btn.classList.remove('cycle-done'); });
+      this.btnRunRows.forEach(btn => { btn.disabled = true; btn.classList.remove('cycle-done'); });
       this.btnPause.disabled = true;
       this.btnComplete.disabled = true;
       return;
     }
 
-    // Enable/disable timeclock buttons based on status normally
-    if (job.status === 'Scheduled') {
-      this.btnSetup.disabled = false;
-      this.btnRun.disabled = false;
-      this.btnPause.disabled = true;
-      this.btnComplete.disabled = true;
-    } else if (job.status === 'Setup') {
-      this.btnSetup.disabled = true;
-      this.btnRun.disabled = false; // Can start production run
-      this.btnPause.disabled = false;
-      this.btnComplete.disabled = true;
-    } else if (job.status === 'Running') {
-      this.btnSetup.disabled = true;
-      this.btnRun.disabled = true;
-      this.btnPause.disabled = false;
-      this.btnComplete.disabled = false;
-    } else if (job.status === 'Paused') {
-      this.btnSetup.disabled = true;
-      this.btnRun.disabled = false; // Can resume
-      this.btnPause.disabled = true;
-      this.btnComplete.disabled = true;
-    }
+    // Enable/disable each cycle row's buttons based on job.setupCycles - only the current row is
+    // ever clickable, so Setup/Run are pressed strictly in order and can't be skipped ahead
+    const cycleState = this.state.getJobCycleState(job, false);
+    cycleState.rows.forEach((row, i) => {
+      const setupBtn = this.btnSetupRows[i];
+      const runBtn = this.btnRunRows[i];
+      setupBtn.disabled = !row.setupEnabled;
+      runBtn.disabled = !row.runEnabled;
+      setupBtn.classList.toggle('cycle-done', row.done);
+      runBtn.classList.toggle('cycle-done', row.done);
+    });
+    this.btnPause.disabled = !cycleState.pauseEnabled;
+    this.btnComplete.disabled = !cycleState.completeEnabled;
   }
 
   // Draw technical interactive blueprints (SVG) based on machine & job

@@ -218,15 +218,15 @@ export class MobileModeController {
     this.title.textContent = versionStr ? `Mobile Mode V${versionStr}` : 'Mobile Mode';
     this.body.innerHTML = `
       <div style="text-align:center;color:#64748b;font-size:13px;margin:12px 0 18px;">เลือกโหมดการทำงาน</div>
-      <div class="mm-mode-btn" data-mode="wc" style="background:#fff;border-radius:14px;padding:22px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
-        <div style="font-size:30px;">📊</div>
-        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Work Center Overview</div>
-        <div style="font-size:12.5px;color:#64748b;margin-top:4px;">ดูตารางงานและรายละเอียด PD ของแต่ละ Work Center</div>
-      </div>
-      <div class="mm-mode-btn" data-mode="terminal" style="background:#fff;border-radius:14px;padding:22px 16px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
+      <div class="mm-mode-btn" data-mode="terminal" style="background:#fff;border-radius:14px;padding:22px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
         <div style="font-size:30px;">🖥️</div>
         <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Terminal</div>
         <div style="font-size:12.5px;color:#64748b;margin-top:4px;">เลือกสถานี ดู Active Queue และบันทึกเวลาเริ่ม/หยุด/จบงาน</div>
+      </div>
+      <div class="mm-mode-btn" data-mode="wc" style="background:#fff;border-radius:14px;padding:22px 16px;box-shadow:0 1px 3px rgba(0,0,0,0.08);text-align:center;cursor:pointer;">
+        <div style="font-size:30px;">📊</div>
+        <div style="font-size:16px;font-weight:800;margin-top:8px;color:#0f172a;">Work Center Overview</div>
+        <div style="font-size:12.5px;color:#64748b;margin-top:4px;">ดูตารางงานและรายละเอียด PD ของแต่ละ Work Center</div>
       </div>
     `;
     this.body.querySelectorAll('.mm-mode-btn').forEach(el => el.addEventListener('click', () => {
@@ -365,13 +365,14 @@ export class MobileModeController {
     const fmtD = (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
     const fmtDT = (d) => `${fmtD(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
-    const disabled = {
-      setup: blocked || job.status !== 'Scheduled',
-      run: blocked || !['Scheduled', 'Setup', 'Paused'].includes(job.status || 'Scheduled'),
-      pause: blocked || !['Setup', 'Running'].includes(job.status),
-      complete: blocked || job.status !== 'Running'
-    };
-    const btn = (key, id, label) => `<button type="button" id="${id}" ${disabled[key] ? 'disabled' : ''} style="padding:14px 8px;border:none;border-radius:10px;font-size:13.5px;font-weight:700;background:${disabled[key] ? '#e2e8f0' : '#2563eb'};color:${disabled[key] ? '#94a3b8' : '#fff'};">${label}</button>`;
+    // Up to MAX_SETUP_RUN_CYCLES Setup/Run cycle rows per job (see state.js getJobCycleState) -
+    // only the current row is actionable, so Setup/Run are pressed strictly in order per cycle
+    // and can't be skipped ahead, but Complete Job can fire after any cycle's Run has started.
+    const cycleState = s.getJobCycleState(job, blocked);
+    const btn = (id, label, enabled, done) => `<button type="button" id="${id}" ${enabled ? '' : 'disabled'} style="padding:14px 8px;border:none;border-radius:10px;font-size:13.5px;font-weight:700;background:${enabled ? '#2563eb' : (done ? '#dcfce7' : '#e2e8f0')};color:${enabled ? '#fff' : (done ? '#15803d' : '#94a3b8')};">${label}</button>`;
+    const cycleRowsHtml = cycleState.rows.map(row =>
+      `${btn(`mm-tq-setup-${row.n}`, `Start Setup ${row.n}`, row.setupEnabled, row.done)}${btn(`mm-tq-run-${row.n}`, `Start Run ${row.n}`, row.runEnabled, row.done)}`
+    ).join('');
 
     this.body.innerHTML = `
       <div style="background:#fff;border-radius:10px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
@@ -387,10 +388,9 @@ export class MobileModeController {
         ${job.delayReason ? `<div style="font-size:12px;color:#b45309;margin-top:8px;">⚠️ Hold Reason: <b>${esc(job.delayReason)}</b></div>` : ''}
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;">
-        ${btn('setup', 'mm-tq-setup', 'Start Setup')}
-        ${btn('run', 'mm-tq-run', 'Start Run')}
-        ${btn('pause', 'mm-tq-pause', 'Pause / Delay')}
-        ${btn('complete', 'mm-tq-complete', 'Complete Job')}
+        ${cycleRowsHtml}
+        ${btn('mm-tq-pause', 'Pause / Delay', cycleState.pauseEnabled, false)}
+        ${btn('mm-tq-complete', 'Complete Job', cycleState.completeEnabled, false)}
       </div>
       <button type="button" id="mm-tq-pdf" ${job.dwgNo ? '' : 'disabled'} style="width:100%;margin-top:14px;border:none;border-radius:10px;padding:14px;font-size:14px;font-weight:700;background:${job.dwgNo ? '#0f172a' : '#e2e8f0'};color:${job.dwgNo ? '#fff' : '#94a3b8'};">📄 ดูแบบ PDF${job.dwgNo ? ` (${esc(job.dwgNo)})` : ''}</button>
     `;
@@ -401,10 +401,12 @@ export class MobileModeController {
       this.render(false);
     };
     const on = (id, fn) => { const el = this.body.querySelector(id); if (el) el.addEventListener('click', fn); };
-    on('#mm-tq-setup', () => { if (!disabled.setup) act('Setup'); });
-    on('#mm-tq-run', () => { if (!disabled.run) act('Running'); });
-    on('#mm-tq-pause', () => { if (!disabled.pause) this.openTerminalPauseSheet(job.id); });
-    on('#mm-tq-complete', () => { if (!disabled.complete) { act('Completed'); this.back(); } });
+    cycleState.rows.forEach(row => {
+      on(`#mm-tq-setup-${row.n}`, () => { if (row.setupEnabled) act('Setup'); });
+      on(`#mm-tq-run-${row.n}`, () => { if (row.runEnabled) act('Running'); });
+    });
+    on('#mm-tq-pause', () => { if (cycleState.pauseEnabled) this.openTerminalPauseSheet(job.id); });
+    on('#mm-tq-complete', () => { if (cycleState.completeEnabled) { act('Completed'); this.back(); } });
     on('#mm-tq-pdf', () => { if (job.dwgNo && typeof window.openDwgPdfViewer === 'function') window.openDwgPdfViewer(job.dwgNo); });
   }
 

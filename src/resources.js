@@ -2579,19 +2579,21 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
   }
 
   // Per-PD Setup/Run actual-vs-planned detail for one Work Center (double click a row in
-  // "Work Center Load & OEE"). Same Completed-jobs-with-actual-timestamps filter as
-  // getMachineSetupRunPerformance(), so the rows here explain that aggregate %Setup/%Run.
+  // "Work Center Load & OEE"). Same Completed-jobs-with-usable-cycle-data filter as
+  // getMachineSetupRunPerformance(), so the rows here explain that aggregate %Setup/%Run; a job
+  // that used more than one Setup/Run cycle (see state.js getJobCycleState) shows the sum of all of them.
   // editingJobId: id of the one row currently showing editable Real Setup/Run inputs (EDIT mode only).
-  // Editing rewrites actualRunStartAt/actualCompletedAt relative to the existing actualSetupStartAt anchor,
-  // so a corrected row still feeds getMachineSetupRunPerformance() the same way a kiosk-captured one would.
+  // Editing collapses the job's cycles into a single one carrying just the edited totals, so a
+  // corrected row still feeds getMachineSetupRunPerformance() the same way a kiosk-captured one would.
   showSetupRunReport(machine, editingJobId = null) {
     const old = document.getElementById('setup-run-report-popup');
     if (old) old.remove();
 
     const editMode = this.isEditMode();
     const jobs = this.state.scheduledJobs
-      .filter(j => j.machine === machine && j.status === 'Completed' && j.actualSetupStartAt && j.actualRunStartAt && j.actualCompletedAt)
-      .sort((a, b) => b.actualCompletedAt - a.actualCompletedAt);
+      .filter(j => j.machine === machine && j.status === 'Completed' && this.state.getJobSetupRunTotals(j).cycleCount > 0)
+      .map(job => ({ job, totals: this.state.getJobSetupRunTotals(job) }))
+      .sort((a, b) => (b.totals.lastActivityAt || 0) - (a.totals.lastActivityAt || 0));
 
     const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const fmtMin = (m) => m === null ? '–' : m.toFixed(1);
@@ -2599,14 +2601,14 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     const perfText = (pct) => pct === null ? '–' : `${pct}%`;
     const colCount = editMode ? 9 : 8;
 
-    const rows = jobs.map(job => {
+    const rows = jobs.map(({ job, totals }) => {
       const setupStdMin = job.setupMinutes || 0;
-      const setupRealMin = (job.actualRunStartAt - job.actualSetupStartAt) / 60000;
+      const setupRealMin = totals.actualSetupMin || 0;
       const setupPct = setupStdMin > 0 && setupRealMin > 0 ? Math.round((setupStdMin / setupRealMin) * 100) : null;
       const runStdMin = (job.cycleMinutes || 0) * (job.qty || 1);
-      const runRealMin = (job.actualCompletedAt - job.actualRunStartAt) / 60000;
+      const runRealMin = totals.actualRunMin || 0;
       const runPct = runStdMin > 0 && runRealMin > 0 ? Math.round((runStdMin / runRealMin) * 100) : null;
-      return { job, setupStdMin, setupRealMin, setupPct, runStdMin, runRealMin, runPct };
+      return { job, setupStdMin, setupRealMin, setupPct, runStdMin, runRealMin, runPct, cycleCount: totals.cycleCount };
     });
 
     const overlay = document.createElement('div');
@@ -2632,7 +2634,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
             </td>`;
         return `
         <tr style="border-bottom:1px solid #e2e8f0;">
-          <td style="padding:7px 8px;font-weight:700;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}</td>
+          <td style="padding:7px 8px;font-weight:700;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}${r.cycleCount > 1 ? ` <span style="font-weight:400;color:#64748b;font-size:10.5px;">(×${r.cycleCount} cycles)</span>` : ''}</td>
           <td style="padding:7px 8px;">${esc(r.job.partName || '')}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupStdMin)}</td>
           <td style="padding:7px 8px;text-align:right;">${setupRealCell}</td>
@@ -2696,8 +2698,15 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
           alert('กรุณาใส่ตัวเลขที่ถูกต้อง (>= 0)');
           return;
         }
-        job.actualRunStartAt = job.actualSetupStartAt + newSetupMin * 60000;
-        job.actualCompletedAt = job.actualRunStartAt + newRunMin * 60000;
+        // Collapses however many cycles the job actually used into one, carrying just the edited
+        // totals - %Eff Setup/Run only ever needs the sum, per cycle timing no longer matters once corrected.
+        const runEnd = Date.now();
+        const runStart = runEnd - newRunMin * 60000;
+        const setupStart = runStart - newSetupMin * 60000;
+        job.setupCycles = [{ setupStart, runStart, runEnd }];
+        delete job.actualSetupStartAt;
+        delete job.actualRunStartAt;
+        delete job.actualCompletedAt;
         this.state.notify();
         this.showSetupRunReport(machine);
       }
