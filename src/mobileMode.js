@@ -200,16 +200,63 @@ export class MobileModeController {
     const cur = this.stack[this.stack.length - 1];
     this.backBtn.style.visibility = this.stack.length > 1 ? 'visible' : 'hidden';
     const scroll = this.body.scrollTop;
-    if (cur.screen === 'mode-select') this.renderModeSelect();
-    else if (cur.screen === 'wc') this.renderWorkCenters();
-    else if (cur.screen === 'daily') this.renderDaily(cur);
-    else if (cur.screen === 'pd') this.renderPd(cur);
-    else if (cur.screen === 'terminal') this.renderTerminal(cur);
-    else if (cur.screen === 'terminal-job') this.renderTerminalJob(cur);
-    // renderTerminal already scrolled to the highlighted card itself - don't stomp on that
-    if (!(cur.screen === 'terminal' && cur.highlightJobId)) {
-      this.body.scrollTop = resetScroll ? 0 : scroll;
+    const draw = () => {
+      if (cur.screen === 'mode-select') this.renderModeSelect();
+      else if (cur.screen === 'wc') this.renderWorkCenters();
+      else if (cur.screen === 'daily') this.renderDaily(cur);
+      else if (cur.screen === 'pd') this.renderPd(cur);
+      else if (cur.screen === 'terminal') this.renderTerminal(cur);
+      else if (cur.screen === 'terminal-job') this.renderTerminalJob(cur);
+      // renderTerminal already scrolled to the highlighted card itself - don't stomp on that
+      if (!(cur.screen === 'terminal' && cur.highlightJobId)) {
+        this.body.scrollTop = resetScroll ? 0 : scroll;
+      }
+    };
+    // Entering a Work Center's own data (Daily schedule / Terminal queue) filters and builds
+    // cards for every one of its jobs, which can take a perceptible moment on a slow phone -
+    // show a loading state first so the tap feels responsive instead of silently freezing.
+    // A background data refresh (resetScroll=false) re-draws in place and skips this.
+    if (resetScroll && (cur.screen === 'daily' || cur.screen === 'terminal')) {
+      const label = cur.screen === 'daily' ? this.state.getMachineDisplayName(cur.machine) : 'Terminal';
+      this.showMmLoading(`กำลังโหลดข้อมูล ${label}...`);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        draw();
+        this.flashMmLoaded();
+      }));
+    } else {
+      draw();
     }
+  }
+
+  showMmLoading(msg) {
+    let ov = this.el.querySelector('#mm-loading-overlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'mm-loading-overlay';
+      ov.style.cssText = 'position:absolute;inset:0;z-index:50;background:rgba(241,245,249,0.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;';
+      ov.innerHTML = `<div class="mm-loading-spin" style="width:32px;height:32px;border:3px solid #cbd5e1;border-top-color:#0f3d5e;border-radius:50%;animation:mm-spin 0.7s linear infinite;"></div><div class="mm-loading-msg" style="font-size:13.5px;font-weight:700;color:#0f3d5e;"></div>`;
+      this.el.appendChild(ov);
+      if (!document.getElementById('mm-spin-keyframes')) {
+        const st = document.createElement('style');
+        st.id = 'mm-spin-keyframes';
+        st.textContent = '@keyframes mm-spin{to{transform:rotate(360deg);}}';
+        document.head.appendChild(st);
+      }
+    }
+    ov.querySelector('.mm-loading-msg').textContent = msg;
+    const spinner = ov.querySelector('.mm-loading-spin');
+    if (spinner) spinner.style.display = '';
+    ov.style.display = 'flex';
+  }
+
+  flashMmLoaded() {
+    const ov = this.el.querySelector('#mm-loading-overlay');
+    if (!ov) return;
+    const msgEl = ov.querySelector('.mm-loading-msg');
+    const spinner = ov.querySelector('.mm-loading-spin');
+    if (spinner) spinner.style.display = 'none';
+    if (msgEl) msgEl.textContent = '✓ โหลดเสร็จแล้ว';
+    setTimeout(() => { if (ov) ov.style.display = 'none'; }, 350);
   }
 
   // ---- Screen 0: pick Work Center Overview (read-only schedule) or Work Center Terminal (clock in/out) --------
