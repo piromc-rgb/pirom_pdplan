@@ -2635,7 +2635,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
             </td>`;
         return `
         <tr style="border-bottom:1px solid #e2e8f0;">
-          <td style="padding:7px 8px;font-weight:700;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}${r.cycleCount > 1 ? ` <span style="font-weight:400;color:#64748b;font-size:10.5px;">(×${r.cycleCount} cycles)</span>` : ''}</td>
+          <td style="padding:7px 8px;font-weight:700;white-space:nowrap;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}${r.cycleCount > 1 ? ` <span style="font-weight:400;color:#64748b;font-size:10.5px;">(×${r.cycleCount} cycles)</span>` : ''}</td>
           <td style="padding:7px 8px;white-space:nowrap;">${esc(r.job.partName || '')}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupStdMin)}</td>
           <td style="padding:7px 8px;text-align:right;">${setupRealCell}</td>
@@ -2660,7 +2660,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
           <table style="width:100%;border-collapse:collapse;text-align:left;">
             <thead>
               <tr style="border-bottom:1.5px solid #cbd5e1;font-weight:700;color:#0f172a;">
-                <th style="padding:7px 8px;">PD / Step</th>
+                <th style="padding:7px 8px;min-width:170px;">PD / Step</th>
                 <th style="padding:7px 8px;min-width:360px;">Part Name</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Real (m)</th>
