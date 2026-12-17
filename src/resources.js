@@ -2747,8 +2747,8 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     overlay.id = 'pause-breakdown-popup';
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.45);z-index:100003;display:flex;align-items:center;justify-content:center;padding:16px;';
     overlay.innerHTML = `
-      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:420px;width:100%;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
-        <div style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid #e2e8f0;">
+      <div id="pause-breakdown-panel" style="background:#fff;color:#0f172a;border-radius:10px;max-width:420px;width:100%;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
+        <div id="pause-breakdown-dragheader" style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid #e2e8f0;cursor:move;user-select:none;">
           <div>
             <div style="font-size:14px;font-weight:700;">⏸️ Pause/Delay: ${esc(job.woId || job.id)}${job.stepNum ? ` [${job.stepNum}]` : ''}</div>
             <div style="color:#64748b;font-size:11px;margin-top:3px;">รวม ${total.toFixed(1)} นาที แยกตามสาเหตุ</div>
@@ -2772,7 +2772,40 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
         </div>
       </div>`;
     document.body.appendChild(overlay);
-    const close = () => overlay.remove();
+
+    // Drag-to-move by the header, since this popup can open on top of the (also fixed-centered)
+    // Setup/Run Performance popup and may need to be moved aside to compare both.
+    const panel = overlay.querySelector('#pause-breakdown-panel');
+    const dragHandle = overlay.querySelector('#pause-breakdown-dragheader');
+    let dragging = false, offsetX = 0, offsetY = 0;
+    const onDragMove = (e) => {
+      if (!dragging) return;
+      panel.style.left = `${e.clientX - offsetX}px`;
+      panel.style.top = `${e.clientY - offsetY}px`;
+    };
+    const onDragEnd = () => { dragging = false; };
+    dragHandle.addEventListener('mousedown', (e) => {
+      if (e.target.closest('#btn-close-pause-breakdown')) return;
+      const rect = panel.getBoundingClientRect();
+      dragging = true;
+      offsetX = e.clientX - rect.left;
+      offsetY = e.clientY - rect.top;
+      overlay.style.alignItems = 'flex-start';
+      overlay.style.justifyContent = 'flex-start';
+      panel.style.position = 'fixed';
+      panel.style.margin = '0';
+      panel.style.left = `${rect.left}px`;
+      panel.style.top = `${rect.top}px`;
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', onDragMove);
+    document.addEventListener('mouseup', onDragEnd);
+
+    const close = () => {
+      document.removeEventListener('mousemove', onDragMove);
+      document.removeEventListener('mouseup', onDragEnd);
+      overlay.remove();
+    };
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     overlay.querySelector('#btn-close-pause-breakdown').addEventListener('click', close);
     overlay.querySelector('#btn-close-pause-breakdown-footer').addEventListener('click', close);
