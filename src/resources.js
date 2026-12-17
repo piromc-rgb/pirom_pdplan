@@ -2636,7 +2636,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
         return `
         <tr style="border-bottom:1px solid #e2e8f0;">
           <td style="padding:7px 8px;font-weight:700;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}${r.cycleCount > 1 ? ` <span style="font-weight:400;color:#64748b;font-size:10.5px;">(×${r.cycleCount} cycles)</span>` : ''}</td>
-          <td style="padding:7px 8px;">${esc(r.job.partName || '')}</td>
+          <td style="padding:7px 8px;white-space:nowrap;">${esc(r.job.partName || '')}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupStdMin)}</td>
           <td style="padding:7px 8px;text-align:right;">${setupRealCell}</td>
           <td style="padding:7px 8px;text-align:right;font-weight:700;color:${perfColor(r.setupPct)};">${perfText(r.setupPct)}</td>
@@ -2648,7 +2648,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
         </tr>`;
       }).join('');
     overlay.innerHTML = `
-      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:${editMode ? 1100 : 980}px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
+      <div style="background:#fff;color:#0f172a;border-radius:10px;max-width:${editMode ? 1220 : 1100}px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-size:12px;">
         <div style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid #e2e8f0;">
           <div>
             <div style="font-size:15px;font-weight:700;">📊 Setup / Run Performance: ${esc(this.state.getMachineDisplayName(machine))}</div>
@@ -2661,7 +2661,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
             <thead>
               <tr style="border-bottom:1.5px solid #cbd5e1;font-weight:700;color:#0f172a;">
                 <th style="padding:7px 8px;">PD / Step</th>
-                <th style="padding:7px 8px;">Part Name</th>
+                <th style="padding:7px 8px;min-width:360px;">Part Name</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Real (m)</th>
                 <th style="padding:7px 8px;text-align:right;">%Eff Setup</th>
