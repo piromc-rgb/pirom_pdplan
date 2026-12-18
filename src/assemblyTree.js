@@ -1472,7 +1472,10 @@ export class AssemblyTreeController {
         totalSteps,
         completedSteps,
         stepNames: stepNames.length > 0 ? stepNames.slice(0, 3).join(', ') : (orderStatusStr ? orderStatusStr.toUpperCase() : 'ASSEMBLY'),
-        qty: jobs[0]?.qty || backlog?.qty || 1,
+        // Same precedence as the PD Plan Modal's own Quantity field: a PD with no live job and no
+        // backlog record (e.g. a child PD never pulled onto the board) still has its real ordered
+        // qty in the Status Overview's dwgToPdMap - falling straight to 1 showed a wrong number.
+        qty: jobs[0]?.qty || backlog?.qty || dwgInfo?.qty || 1,
         children: []
       };
     };
