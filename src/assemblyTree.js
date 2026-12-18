@@ -2477,9 +2477,16 @@ export class AssemblyTreeController {
       const levelBadgeHtml = (isRaw || node.isVirtual) ? '' : `
         <span class="tree-level-badge" title="Assembly Level ${lvl}" style="position: absolute; top: -9px; left: 8px; padding: 0 7px; height: 16px; line-height: 16px; border-radius: 8px; background: ${lvl === 0 ? '#0f172a' : '#2563eb'}; color: #ffffff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact;">Level ${lvl}</span>`;
 
+      // Quantity badge: the root PD being viewed (Level 0, "ตัวแม่") counts in Set; every
+      // component PD under it (Level 1+, "ตัวลูก") counts in EA (pieces used per parent).
+      const qtyUnit = lvl === 0 ? 'Set' : 'EA';
+      const qtyBadgeHtml = (isRaw || node.isVirtual || node.qty === undefined) ? '' : `
+        <span class="tree-qty-badge" title="จำนวน ${lvl === 0 ? '(ตัวแม่)' : '(ตัวลูก)'}" style="position: absolute; top: -9px; right: 8px; padding: 0 7px; height: 16px; line-height: 16px; border-radius: 8px; background: #b91c1c; color: #ffffff; font-size: 9.5px; font-weight: 800; letter-spacing: 0.2px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact;">${node.qty} ${qtyUnit}</span>`;
+
       nodesHtml += `
         <div class="assembly-node-card ${blinkClass}" data-node-key="${node.nodeKey}" data-wo-id="${node.id}" data-is-raw="${isRaw}" data-parent-wo-id="${node.parentWoId || ''}" style="position: absolute; left: ${node.x}px; top: ${node.y}px; width: ${NODE_WIDTH}px; height: ${NODE_HEIGHT}px; background: ${bgGradient}; border: 2px solid ${borderColor}; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,0.15); cursor: pointer; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; user-select: none; transition: transform 0.2s, box-shadow 0.2s;" title="${isRaw ? `คลิกเพื่อดูรายการวัสดุและชิ้นส่วนประกอบ: ${node.partName}` : `คลิกเพื่อดูรายละเอียดขั้นตอนและแผนการผลิต: ${node.id}`}">
           ${levelBadgeHtml}
+          ${qtyBadgeHtml}
           <div style="font-weight: 900; font-size: 13px; color: #000000; letter-spacing: 0.2px; text-transform: uppercase;">${cardTitle}</div>
           ${cardDwg}
           <div style="font-size: 9.5px; font-weight: 700; color: #334155; margin-top: 2px; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${node.partName}">
