@@ -136,7 +136,7 @@ class App {
   initHeaderDateTime() {
     const headerDateTime = document.getElementById('header-datetime-text');
     if (headerDateTime) {
-      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.268';
+      const versionStr = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '5.269';
       const updateDateTime = () => {
         const now = new Date();
         const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
@@ -3493,6 +3493,11 @@ class App {
   }
 
   renderAll() {
+    // Mobile Mode draws its own screens straight from `state`; the Desktop UI behind it is only
+    // hidden with CSS (display:none), not destroyed, so re-rendering and re-querying it on every
+    // state change while it can't be seen is a pure, continuous CPU/battery cost on phones.
+    if (this.mobileMode?.active) return;
+
     // Each part is drawn on its own: an error in the Backlog panel (or any other part) must never leave the board
     // blank. If the Gantt board itself fails (e.g. data still being replaced) it is drawn once more shortly after.
     const safe = (label, fn) => {

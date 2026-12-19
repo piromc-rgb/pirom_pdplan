@@ -62,6 +62,16 @@ export class StorageSyncManager {
     this.startPlanWatcher();
   }
 
+  // True on phone hardware regardless of Mobile Mode's UI toggle (Desktop view opted into on a
+  // phone is still the same weak CPU) - used to skip the heaviest, last-resort parse paths below.
+  _isPhoneHardware() {
+    try {
+      const ua = /Android.+Mobile|iPhone|iPod|Windows Phone/i.test(navigator.userAgent || '');
+      const smallTouch = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 600;
+      return ua || smallTouch;
+    } catch (e) { return false; }
+  }
+
   initUI() {
     this.btnSync = document.getElementById('btn-storage-sync');
     this.btnHeaderSync = document.getElementById('btn-header-storage-sync');
@@ -2203,6 +2213,12 @@ export class StorageSyncManager {
       }
 
       // 3. Fallback: ดึงไฟล์ Status Overview (จาก Local Cache หรือ Google Drive) แล้ว Parse Sheet Plan + Mat ตรงๆ ด้วย SheetJS
+      // บนมือถือ (สเปกต่ำ) ข้ามขั้นนี้ไปเลย: parse ไฟล์ Excel ~14-17MB ตรงๆ เสี่ยงเครื่องค้าง/แครชมากกว่าจะยอม
+      // ให้ไม่มีข้อมูล (ซึ่งแปลว่า JSON/Cache/Cloud ทุกทางข้างบนล้มเหลวหมดจริงๆ อยู่แล้ว)
+      if (this._isPhoneHardware()) {
+        console.warn('[PlanMaterials] Skipping direct Excel parse fallback on phone hardware; all lighter sources failed.');
+        return null;
+      }
       try {
         const overview = await this.fetchStatusOverview({ force });
         if (overview && overview.arrayBuffer && typeof XLSX !== 'undefined') {

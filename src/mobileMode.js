@@ -190,6 +190,9 @@ export class MobileModeController {
     this.el.classList.add('hidden');
     document.body.classList.remove('mm-active');
     if (this.btn) this.btn.classList.remove('mm-on');
+    // Desktop's renderAll() was skipped for as long as this was active - catch it up now instead
+    // of leaving it stale until the next unrelated state change.
+    this.state.notify();
   }
 
   push(entry) { this.stack.push(entry); this.render(true); }
