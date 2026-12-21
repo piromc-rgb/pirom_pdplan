@@ -2599,7 +2599,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
     const fmtMin = (m) => m === null ? '–' : m.toFixed(1);
     const perfColor = (pct) => pct === null ? '#64748b' : pct >= 100 ? '#16a34a' : pct >= 80 ? '#d97706' : '#dc2626';
     const perfText = (pct) => pct === null ? '–' : `${pct}%`;
-    const colCount = editMode ? 10 : 9;
+    const colCount = editMode ? 11 : 10;
 
     const rows = jobs.map(({ job, totals }) => {
       const setupStdMin = job.setupMinutes || 0;
@@ -2635,7 +2635,8 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
             </td>`;
         return `
         <tr style="border-bottom:1px solid #e2e8f0;">
-          <td style="padding:7px 8px;font-weight:700;white-space:nowrap;">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}${r.cycleCount > 1 ? ` <span style="font-weight:400;color:#64748b;font-size:10.5px;">(×${r.cycleCount} cycles)</span>` : ''}</td>
+          <td class="setup-run-pd-cell" data-job-id="${esc(r.job.id)}" style="padding:7px 8px;font-weight:700;white-space:nowrap;cursor:pointer;text-decoration:underline dotted;" title="ดับเบิลคลิกเพื่อเปิดดูรายละเอียด PD นี้">${esc(r.job.woId || r.job.id)}${r.job.stepNum ? ` [${r.job.stepNum}]` : ''}${r.cycleCount > 1 ? ` <span style="font-weight:400;color:#64748b;font-size:10.5px;">(×${r.cycleCount} cycles)</span>` : ''}</td>
+          <td class="setup-run-itemno-cell" data-dwg="${esc(r.job.dwgNo || '')}" style="padding:7px 8px;white-space:nowrap;font-family:monospace;${r.job.dwgNo ? 'cursor:pointer;text-decoration:underline dotted;color:#0284c7;' : 'color:#94a3b8;'}" title="${r.job.dwgNo ? 'ดับเบิลคลิกเพื่อเปิดแบบ PDF' : ''}">${esc(r.job.dwgNo || '–')}</td>
           <td style="padding:7px 8px;white-space:nowrap;">${esc(r.job.partName || '')}</td>
           <td style="padding:7px 8px;text-align:right;font-family:monospace;">${fmtMin(r.setupStdMin)}</td>
           <td style="padding:7px 8px;text-align:right;">${setupRealCell}</td>
@@ -2661,6 +2662,7 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
             <thead>
               <tr style="border-bottom:1.5px solid #cbd5e1;font-weight:700;color:#0f172a;">
                 <th style="padding:7px 8px;min-width:170px;">PD / Step</th>
+                <th style="padding:7px 8px;min-width:100px;">Item No</th>
                 <th style="padding:7px 8px;min-width:360px;">Part Name</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Std (m)</th>
                 <th style="padding:7px 8px;text-align:right;">Setup Real (m)</th>
@@ -2715,10 +2717,22 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
       }
     });
     overlay.addEventListener('dblclick', (e) => {
-      const cell = e.target.closest('.pause-delay-cell');
-      if (!cell) return;
-      const row = rows.find(r => r.job.id === cell.dataset.jobId);
-      if (row && row.pauseTotalMin > 0) this.showPauseBreakdownPopup(row.job, row.pauseByReason);
+      const pauseCell = e.target.closest('.pause-delay-cell');
+      if (pauseCell) {
+        const row = rows.find(r => r.job.id === pauseCell.dataset.jobId);
+        if (row && row.pauseTotalMin > 0) this.showPauseBreakdownPopup(row.job, row.pauseByReason);
+        return;
+      }
+      const pdCell = e.target.closest('.setup-run-pd-cell');
+      if (pdCell) {
+        const row = rows.find(r => r.job.id === pdCell.dataset.jobId);
+        if (row) this.state.ganttController?.openPdPlanModal?.(row.job.woId || row.job.id);
+        return;
+      }
+      const itemNoCell = e.target.closest('.setup-run-itemno-cell');
+      if (itemNoCell && itemNoCell.dataset.dwg && typeof window.openDwgPdfViewer === 'function') {
+        window.openDwgPdfViewer(itemNoCell.dataset.dwg);
+      }
     });
     overlay.querySelector('#btn-close-setup-run-report').addEventListener('click', close);
     overlay.querySelector('#btn-cancel-setup-run-report').addEventListener('click', close);
@@ -2812,10 +2826,11 @@ PD แม่ของ PD ที่แสดงจะไม่ถูกปรั�
   }
 
   exportSetupRunReportToCSV(machine, rows) {
-    const headers = ['pd_id', 'step', 'part_name', 'setup_std_time', 'setup_real_time', '%setup', 'run_std_time', 'run_real_time', '%run', 'pause_delay_time'];
+    const headers = ['pd_id', 'step', 'item_no', 'part_name', 'setup_std_time', 'setup_real_time', '%setup', 'run_std_time', 'run_real_time', '%run', 'pause_delay_time'];
     const csvRows = rows.map(r => [
       r.job.woId || r.job.id,
       r.job.stepNum || '',
+      r.job.dwgNo || '',
       r.job.partName || '',
       r.setupStdMin.toFixed(1),
       r.setupRealMin.toFixed(1),
