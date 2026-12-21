@@ -14,6 +14,15 @@ const DSC_STATUS_COLORS = {
   Completed: { bg: '#dcfce7', fg: '#166534' }
 };
 
+// Card background by execution status - a quick visual read of what's happening at a glance,
+// shared with Mobile Mode's equivalent cards (mobileMode.js). Scheduled/Completed/Blocked keep the
+// card's normal background; only the three "something is happening right now" states are tinted.
+export const DSC_CARD_BG = {
+  Setup: '#fef9c3',   // light yellow - machine being set up
+  Running: '#dcfce7', // light green - actively running
+  Paused: '#fee2e2'   // light red - paused or delayed (same status covers both)
+};
+
 export class DailyScheduleController {
   constructor(state) {
     this.state = state;
@@ -439,10 +448,11 @@ export class DailyScheduleController {
       const card = document.createElement('div');
       card.className = 'daily-job-card';
       card.title = 'ดับเบิลคลิกเพื่อแก้ไข Production Order นี้';
+      const cardBg = DSC_CARD_BG[statusTag] || 'rgba(255,255,255,0.02)';
       card.style.cssText = `
         position: relative;
         display: flex;
-        background: rgba(255,255,255,0.02);
+        background: ${cardBg};
         border: 1px solid var(--border-glass);
         border-left: 6px solid ${cardEdgeColor};
         border-radius: 8px;

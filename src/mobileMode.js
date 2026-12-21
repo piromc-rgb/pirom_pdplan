@@ -1,6 +1,6 @@
 // Mobile Mode: read-only portrait view for a ~6 inch phone.
 // Screens: Work Center list -> daily schedule of one Work Center -> PD detail (+ drawing PDF).
-import { DSC_ICON_READY, DSC_ICON_ACTIVE, DSC_ICON_WAIT } from './dailySchedule.js';
+import { DSC_ICON_READY, DSC_ICON_ACTIVE, DSC_ICON_WAIT, DSC_CARD_BG } from './dailySchedule.js';
 
 const esc =(v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -308,7 +308,7 @@ export class MobileModeController {
       const a = s.workingHourToDate(job.startHour);
       const stepLabel = job.stepNum ? `[${job.stepNum}]` : '';
       const isHighlight = job.id === highlightId;
-      const bg = isHighlight ? '#fee2e2' : '#fff';
+      const bg = isHighlight ? '#fee2e2' : (DSC_CARD_BG[tag] || '#fff');
       const border = isHighlight ? '#dc2626' : col.fg;
       return `<div class="mm-tq-job" data-job="${esc(job.id)}" style="background:${bg};border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${border};display:flex;align-items:flex-start;">
         <div style="flex:1;min-width:0;">
@@ -424,8 +424,9 @@ export class MobileModeController {
       `${btn(`mm-tq-setup-${row.n}`, `Start Setup ${row.n}`, row.setupEnabled, row.done)}${btn(`mm-tq-run-${row.n}`, `Start Run ${row.n}`, row.runEnabled, row.done)}`
     ).join('');
 
+    const jobCardBg = DSC_CARD_BG[tag] || '#fff';
     this.body.innerHTML = `
-      <div style="background:#fff;border-radius:10px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+      <div style="background:${jobCardBg};border-radius:10px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
           <b style="font-size:15px;">${esc(job.partName || '')}${job.stepName ? ' - ' + esc(job.stepName) : ''}</b>
           <span style="background:${col.bg};color:${col.fg};font-size:11px;font-weight:700;border-radius:10px;padding:3px 10px;white-space:nowrap;">${esc(tag.toUpperCase())}</span>
@@ -706,7 +707,8 @@ export class MobileModeController {
       const execTag = job.status || 'Scheduled';
       const execCol = TERMINAL_STATUS_COLORS[execTag] || TERMINAL_STATUS_COLORS.Scheduled;
       const execChip = `<span style="background:${execCol.bg};color:${execCol.fg};font-size:10.5px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;">${esc(execTag)}</span>`;
-      return `<div class="mm-job" data-pd="${esc(job.woId)}" style="background:#fff;border-radius:10px;border-left:5px solid #0ea5e9;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+      const cardBg = DSC_CARD_BG[execTag] || '#fff';
+      return `<div class="mm-job" data-pd="${esc(job.woId)}" style="background:${cardBg};border-radius:10px;border-left:5px solid #0ea5e9;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <b style="font-size:14px;">${fmtDT(a)} - ${fmtDT(b)}</b>
           ${execChip}
