@@ -49,6 +49,7 @@ export class DailyScheduleController {
     this.dateLabel = document.getElementById('wc-daily-date-label');
     this.timelineContainer = document.getElementById('wc-daily-schedule-timeline');
     this.emptyMsg = document.getElementById('wc-daily-empty-msg');
+    this.rtsBanner = document.getElementById('wc-daily-rts-banner');
   }
 
   bindEvents() {
@@ -302,6 +303,7 @@ export class DailyScheduleController {
     // Scheduled jobs for this machine based on mode
     const targetJobs = this.getJobsForMachineInPeriod(this.selectedMachine, viewMode);
 
+    this.renderRtsBanner();
     this.timelineContainer.innerHTML = '';
     this.updateSaveButton();
     const reorderable = this.canReorder();
@@ -565,6 +567,29 @@ export class DailyScheduleController {
 
       this.timelineContainer.appendChild(card);
     });
+  }
+
+  // PDs whose Operation at this Work Center is "Ready to Start" per the Status Overview, but that have
+  // not been dragged onto this machine's own schedule yet - these never show up as a card above, so a
+  // planner only looking at the timeline can easily miss that they are waiting.
+  renderRtsBanner() {
+    if (!this.rtsBanner) return;
+    const esc = (v) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const rows = (this.state.getReadyToStartByWorkCenter().get(this.selectedMachine) || []).filter(r => r.where !== 'Board');
+    if (rows.length === 0) { this.rtsBanner.innerHTML = ''; return; }
+    this.rtsBanner.innerHTML = `
+      <details open style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;margin-bottom:12px;overflow:hidden;">
+        <summary style="cursor:pointer;padding:9px 12px;font-size:12.5px;font-weight:700;color:#92400e;">⚠️ ${rows.length} PD พร้อมเริ่มงานที่สถานีนี้แต่ยังไม่ได้จัดคิว (ลากจาก PD Backlog มาวางก่อน)</summary>
+        <div style="padding:2px 12px 10px;">
+          ${rows.map(r => `<div class="dsc-rts-row" data-pd="${esc(r.pdId)}" style="padding:6px 0;border-top:1px solid #fde68a;cursor:pointer;">
+            <b style="font-size:12.5px;">${esc(r.pdId)}${r.stepNum ? ` [${r.stepNum}]` : ''}</b> - ${esc(r.description || '')}
+            <span style="font-size:11px;color:#92400e;margin-left:6px;">QTY: ${r.qty ?? '-'}</span>
+          </div>`).join('')}
+        </div>
+      </details>`;
+    this.rtsBanner.querySelectorAll('.dsc-rts-row').forEach(el => el.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('open-pd-modal', { detail: { woId: el.dataset.pd } }));
+    }));
   }
 
   // Manual re-ordering is for EDIT mode only

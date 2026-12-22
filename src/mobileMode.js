@@ -301,6 +301,19 @@ export class MobileModeController {
     const options = machines.map(m => `<option value="${esc(m)}" ${m === s.kioskMachine ? 'selected' : ''}>${esc(s.getMachineDisplayName(m))}</option>`).join('');
     // Completed jobs don't belong in an "Active Queue" - only what's still outstanding at this station
     const jobs = (s.scheduledJobs || []).filter(j => j.machine === s.kioskMachine && j.status !== 'Completed').sort((a, b) => a.startHour - b.startHour);
+    // PDs whose Operation at this station is "Ready to Start" per the Status Overview, but that have
+    // not been dragged onto this machine's schedule yet - they never show up as a card below.
+    const rtsRows = (s.getReadyToStartByWorkCenter().get(s.kioskMachine) || []).filter(r => r.where !== 'Board');
+    const rtsBanner = rtsRows.length === 0 ? '' : `
+      <details open style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;margin-bottom:12px;overflow:hidden;">
+        <summary style="cursor:pointer;padding:9px 12px;font-size:12.5px;font-weight:700;color:#92400e;">⚠️ ${rtsRows.length} PD พร้อมเริ่มงานที่สถานีนี้แต่ยังไม่ได้จัดคิว</summary>
+        <div style="padding:2px 12px 10px;">
+          ${rtsRows.map(r => `<div class="mm-rts-row" data-pd="${esc(r.pdId)}" style="padding:6px 0;border-top:1px solid #fde68a;cursor:pointer;">
+            <b style="font-size:12.5px;">${esc(r.pdId)}${r.stepNum ? ` [${r.stepNum}]` : ''}</b> - ${esc(r.description || '')}
+            <div style="font-size:11px;color:#92400e;">QTY: ${r.qty ?? '-'} · แตะเพื่อดูรายละเอียด</div>
+          </div>`).join('')}
+        </div>
+      </details>`;
     const cards = jobs.map(job => {
       const blocked = s.isStepBlocked(job.id);
       const tag = blocked ? 'Blocked' : (job.status || 'Scheduled');
@@ -331,11 +344,13 @@ export class MobileModeController {
         <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">1. Select Station</div>
         <select id="mm-tq-station" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;">${options}</select>
       </div>
+      ${rtsBanner}
       <div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">Active Queue (Current Schedule)</div>
       ${cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานในคิวของสถานีนี้</div>'}
     `;
     const sel = this.body.querySelector('#mm-tq-station');
     if (sel) sel.addEventListener('change', (e) => { s.setKioskMachine(e.target.value); this.render(true); });
+    this.body.querySelectorAll('.mm-rts-row').forEach(el => el.addEventListener('click', () => this.push({ screen: 'pd', pdId: el.dataset.pd })));
     this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', (e) => {
       if (e.target.closest('.mm-tq-drag') || e.target.closest('.mm-tq-quick-complete')) return;
       this.push({ screen: 'terminal-job', jobId: el.dataset.job });
@@ -706,6 +721,19 @@ export class MobileModeController {
     this.title.textContent = s.getMachineDisplayName(machine);
     // Every not-yet-closed PD at this station, in production plan order - not limited to one day
     const jobs = (s.scheduledJobs || []).filter(j => j.machine === machine && j.status !== 'Completed').sort((a, b) => a.startHour - b.startHour);
+    // PDs whose Operation at this station is "Ready to Start" per the Status Overview, but that have
+    // not been dragged onto this machine's schedule yet - they never show up as a card below.
+    const rtsRows = (s.getReadyToStartByWorkCenter().get(machine) || []).filter(r => r.where !== 'Board');
+    const rtsBanner = rtsRows.length === 0 ? '' : `
+      <details open style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;margin-bottom:12px;overflow:hidden;">
+        <summary style="cursor:pointer;padding:9px 12px;font-size:12.5px;font-weight:700;color:#92400e;">⚠️ ${rtsRows.length} PD พร้อมเริ่มงานที่สถานีนี้แต่ยังไม่ได้จัดคิว</summary>
+        <div style="padding:2px 12px 10px;">
+          ${rtsRows.map(r => `<div class="mm-rts-row" data-pd="${esc(r.pdId)}" style="padding:6px 0;border-top:1px solid #fde68a;cursor:pointer;">
+            <b style="font-size:12.5px;">${esc(r.pdId)}${r.stepNum ? ` [${r.stepNum}]` : ''}</b> - ${esc(r.description || '')}
+            <div style="font-size:11px;color:#92400e;">QTY: ${r.qty ?? '-'} · แตะเพื่อดูรายละเอียด</div>
+          </div>`).join('')}
+        </div>
+      </details>`;
     const nav = `<div style="font-size:13px;font-weight:700;color:#334155;margin:4px 0 8px;">PD ที่ยังไม่ Close (${jobs.length})</div>`;
 
     const cards = jobs.map(job => {
@@ -748,8 +776,9 @@ export class MobileModeController {
       </div>`;
     }).join('');
 
-    this.body.innerHTML = nav + (cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานที่ยังไม่ Close ของสถานีนี้</div>');
+    this.body.innerHTML = rtsBanner + nav + (cards || '<div style="text-align:center;color:#64748b;padding:40px 0;">ไม่มีงานที่ยังไม่ Close ของสถานีนี้</div>');
     this.body.querySelectorAll('.mm-job').forEach(el => el.addEventListener('click', () => this.push({ screen: 'pd', pdId: el.dataset.pd })));
+    this.body.querySelectorAll('.mm-rts-row').forEach(el => el.addEventListener('click', () => this.push({ screen: 'pd', pdId: el.dataset.pd })));
   }
 
   // Plan + Mat rows of a PD (same rules as the PD modal's "รายการวัสดุ / ชิ้นส่วนประกอบงานเชื่อม" table):
