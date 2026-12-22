@@ -310,10 +310,9 @@ export class MobileModeController {
       const isHighlight = job.id === highlightId;
       const bg = isHighlight ? '#fee2e2' : (DSC_CARD_BG[tag] || '#fff');
       const border = isHighlight ? '#dc2626' : col.fg;
-      // Complete Job only after a Run cycle has actually started (same rule as the job detail screen's
-      // own Complete button, s.getJobCycleState) - lets the operator close a job out from the queue list
-      // itself without opening the detail screen first.
-      const completeEnabled = s.getJobCycleState(job, blocked).completeEnabled;
+      // Force Complete - the same manual override the PD Plan Modal's own Status dropdown uses
+      // (setManualOpStatus), regardless of the job's current status, without opening the detail
+      // screen first.
       return `<div class="mm-tq-job" data-job="${esc(job.id)}" style="background:${bg};border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${border};display:flex;align-items:flex-start;">
         <div style="flex:1;min-width:0;">
           <b style="font-size:14px;">${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> <span style="font-size:12px;font-weight:700;color:${col.fg};">- ${esc(tag)}</span>
@@ -322,7 +321,7 @@ export class MobileModeController {
         </div>
         <div style="flex:0 0 auto;display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:-4px -4px -4px 4px;">
           <div class="mm-tq-drag" style="padding:4px 6px;font-size:20px;line-height:1;color:#94a3b8;touch-action:none;cursor:grab;text-align:center;">⠿</div>
-          <button type="button" class="mm-tq-quick-complete" data-job="${esc(job.id)}" ${completeEnabled ? '' : 'disabled'} style="border:none;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;background:${completeEnabled ? '#16a34a' : '#e2e8f0'};color:${completeEnabled ? '#fff' : '#94a3b8'};white-space:nowrap;">✓ Complete</button>
+          <button type="button" class="mm-tq-quick-complete" data-job="${esc(job.id)}" title="Force Complete" style="border:none;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;white-space:nowrap;background:#d97706;color:#fff;">⚠️ Force</button>
         </div>
       </div>`;
     }).join('');
@@ -344,18 +343,20 @@ export class MobileModeController {
     this.body.querySelectorAll('.mm-tq-quick-complete').forEach(btn => btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (btn.disabled) return;
       const job = (s.scheduledJobs || []).find(j => j.id === btn.dataset.job);
       if (!job) return;
       const doComplete = () => {
-        s.updateJobStatus(job.id, 'Completed');
+        s.saveStateToHistory();
+        s.setManualOpStatus(job.woId || job.id, job.stepNum, 'Completed');
+        s.notify();
         this.commitPlan();
         this.showStepToast('✓ Completed');
         this.render(false);
       };
       const label = `${job.woId || job.id}${job.stepNum ? ` [${job.stepNum}]` : ''} - ${job.partName || ''}`;
-      if (this.editUnlocked) { if (window.confirm(`ยืนยัน Complete Job ${label} ใช่หรือไม่?`)) doComplete(); return; }
-      this.openEditPasswordSheet(doComplete, '🔑 กรอก Password เพื่อ Complete Job', `Complete: <b>${esc(label)}</b>`);
+      const confirmMsg = `⚠️ Force Complete ${label} (สถานะปัจจุบัน: ${job.status || 'Scheduled'}) ใช่หรือไม่?`;
+      if (this.editUnlocked) { if (window.confirm(confirmMsg)) doComplete(); return; }
+      this.openEditPasswordSheet(doComplete, '🔑 กรอก Password เพื่อ Force Complete', `⚠️ Force Complete: <b>${esc(label)}</b>`);
     }));
     this.initQueueReorder(s.kioskMachine);
     if (highlightId) {

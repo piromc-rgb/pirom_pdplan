@@ -441,6 +441,11 @@ export class DailyScheduleController {
       const statusCol = DSC_STATUS_COLORS[statusTag] || DSC_STATUS_COLORS.Scheduled;
       const statusChip = `<span style="position: absolute; right: 10px; bottom: 8px; font-size: 9px; padding: 2px 6px; border-radius: 4px; font-weight: 700; background: ${statusCol.bg}; color: ${statusCol.fg};">${statusTag}</span>`;
 
+      // Force Complete (EDIT mode only, same as the queue reorder control above) - the same manual
+      // override the PD Plan Modal's own Status dropdown uses (setManualOpStatus), regardless of the
+      // job's current status, mirroring Mobile Terminal's Active Queue button.
+      const completeBtnHtml = !reorderable ? '' : `<button type="button" class="dsc-quick-complete" data-job="${job.id}" title="Force Complete" style="position: absolute; top: 8px; right: 10px; border: none; border-radius: 5px; padding: 3px 10px; font-size: 10px; font-weight: 700; cursor: pointer; background: #d97706; color: #fff;">⚠️ Force</button>`;
+
       const queuePos = queue.indexOf(job);
       const queueHtml = !reorderable || queuePos < 0 ? '' : `<span class="dsc-queue" title="ลากการ์ด หรือเลือกเลข เพื่อย้ายลำดับการผลิต" style="display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 10.5px; color: var(--text-secondary);">☰ คิว
             <select class="dsc-queue-pos" ${this.isBusy(job) ? 'disabled' : ''} style="background: var(--bg-darkest); border: 1px solid var(--border-glass); color: var(--text-primary); font-size: 11px; font-weight: 700; padding: 1px 4px; border-radius: 4px;">${queue.map((q, i) => `<option value="${i}"${i === queuePos ? ' selected' : ''}>${i + 1}</option>`).join('')}</select></span>`;
@@ -496,7 +501,25 @@ export class DailyScheduleController {
           </div>`}
         </div>
         ${statusChip}
+        ${completeBtnHtml}
       `;
+
+      if (reorderable) {
+        const completeBtn = card.querySelector('.dsc-quick-complete');
+        completeBtn?.addEventListener('dblclick', (e) => e.stopPropagation());
+        completeBtn?.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const label = `PD ID: ${job.woId} · ${job.partName || ''}`;
+          const msg = `⚠️ Force Complete ${label} (สถานะปัจจุบัน: ${job.status || 'Scheduled'}) ใช่หรือไม่?`;
+          if (!window.confirm(msg)) return;
+          this.state.saveStateToHistory();
+          this.state.setManualOpStatus(job.woId || job.id, job.stepNum, 'Completed');
+          this.state.savePlanToFile();
+          this.render();
+          this.updateSaveButton();
+        });
+      }
 
       if (reorderable && queuePos >= 0) {
         const select = card.querySelector('.dsc-queue-pos');
