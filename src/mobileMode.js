@@ -310,13 +310,20 @@ export class MobileModeController {
       const isHighlight = job.id === highlightId;
       const bg = isHighlight ? '#fee2e2' : (DSC_CARD_BG[tag] || '#fff');
       const border = isHighlight ? '#dc2626' : col.fg;
+      // Complete Job only after a Run cycle has actually started (same rule as the job detail screen's
+      // own Complete button, s.getJobCycleState) - lets the operator close a job out from the queue list
+      // itself without opening the detail screen first.
+      const completeEnabled = s.getJobCycleState(job, blocked).completeEnabled;
       return `<div class="mm-tq-job" data-job="${esc(job.id)}" style="background:${bg};border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);border-left:5px solid ${border};display:flex;align-items:flex-start;">
         <div style="flex:1;min-width:0;">
           <b style="font-size:14px;">${esc(job.woId || job.id)} ${stepLabel} - ${esc(job.partName || '')}</b> <span style="font-size:12px;font-weight:700;color:${col.fg};">- ${esc(tag)}</span>
           <div style="font-size:12.5px;color:#475569;margin-top:2px;">${esc(job.stepName || '')}</div>
           <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Customer: ${esc(job.customer || '-')} · Est: ${Number(job.estHours || 0).toFixed(2)}h (Start: ${pad2(a.getDate())}/${pad2(a.getMonth() + 1)}/${a.getFullYear()} ${pad2(a.getHours())}:${pad2(a.getMinutes())})</div>
         </div>
-        <div class="mm-tq-drag" style="flex:0 0 auto;padding:4px 6px;margin:-4px -4px -4px 4px;font-size:20px;line-height:1;color:#94a3b8;touch-action:none;cursor:grab;">⠿</div>
+        <div style="flex:0 0 auto;display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:-4px -4px -4px 4px;">
+          <div class="mm-tq-drag" style="padding:4px 6px;font-size:20px;line-height:1;color:#94a3b8;touch-action:none;cursor:grab;text-align:center;">⠿</div>
+          <button type="button" class="mm-tq-quick-complete" data-job="${esc(job.id)}" ${completeEnabled ? '' : 'disabled'} style="border:none;border-radius:6px;padding:4px 8px;font-size:10.5px;font-weight:700;background:${completeEnabled ? '#16a34a' : '#e2e8f0'};color:${completeEnabled ? '#fff' : '#94a3b8'};white-space:nowrap;">✓ Complete</button>
+        </div>
       </div>`;
     }).join('');
 
@@ -331,8 +338,24 @@ export class MobileModeController {
     const sel = this.body.querySelector('#mm-tq-station');
     if (sel) sel.addEventListener('change', (e) => { s.setKioskMachine(e.target.value); this.render(true); });
     this.body.querySelectorAll('.mm-tq-job').forEach(el => el.addEventListener('click', (e) => {
-      if (e.target.closest('.mm-tq-drag')) return;
+      if (e.target.closest('.mm-tq-drag') || e.target.closest('.mm-tq-quick-complete')) return;
       this.push({ screen: 'terminal-job', jobId: el.dataset.job });
+    }));
+    this.body.querySelectorAll('.mm-tq-quick-complete').forEach(btn => btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.disabled) return;
+      const job = (s.scheduledJobs || []).find(j => j.id === btn.dataset.job);
+      if (!job) return;
+      const doComplete = () => {
+        s.updateJobStatus(job.id, 'Completed');
+        this.commitPlan();
+        this.showStepToast('✓ Completed');
+        this.render(false);
+      };
+      const label = `${job.woId || job.id}${job.stepNum ? ` [${job.stepNum}]` : ''} - ${job.partName || ''}`;
+      if (this.editUnlocked) { if (window.confirm(`ยืนยัน Complete Job ${label} ใช่หรือไม่?`)) doComplete(); return; }
+      this.openEditPasswordSheet(doComplete, '🔑 กรอก Password เพื่อ Complete Job', `Complete: <b>${esc(label)}</b>`);
     }));
     this.initQueueReorder(s.kioskMachine);
     if (highlightId) {
@@ -869,13 +892,14 @@ export class MobileModeController {
     if (sheet) sheet.remove();
   }
 
-  openEditPasswordSheet(onSuccess) {
+  openEditPasswordSheet(onSuccess, title = '🔑 กรอก Password เพื่อแก้ไขสถานีงาน', subtitle = '') {
     this.closeStepSheet();
     const box = document.createElement('div');
     box.id = 'mm-step-sheet';
     box.style.cssText = 'position:absolute;inset:0;z-index:6;background:rgba(15,23,42,0.55);display:flex;align-items:flex-end;';
     box.innerHTML = `<div style="width:100%;background:#fff;padding:14px 12px 18px;border-radius:14px 14px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.3);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:15px;">🔑 กรอก Password เพื่อแก้ไขสถานีงาน</b><button type="button" id="mm-ep-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:15px;">${esc(title)}</b><button type="button" id="mm-ep-close" style="border:none;background:#e2e8f0;border-radius:8px;width:34px;height:34px;font-size:16px;">✕</button></div>
+      ${subtitle ? `<div style="font-size:13px;color:#334155;margin-bottom:10px;">${subtitle}</div>` : ''}
       <input id="mm-ep-input" type="password" inputmode="numeric" autocomplete="off" placeholder="Password" style="width:100%;box-sizing:border-box;font-size:16px;padding:10px 12px;border:1.5px solid #94a3b8;border-radius:8px;letter-spacing:2px;font-family:monospace;">
       <div id="mm-ep-msg" style="font-size:12.5px;color:#b91c1c;margin-top:8px;min-height:16px;"></div>
       <button type="button" id="mm-ep-go" style="width:100%;margin-top:4px;border:none;background:#16a34a;color:#fff;font-weight:700;font-size:14px;border-radius:8px;padding:11px;">ตกลง</button>
