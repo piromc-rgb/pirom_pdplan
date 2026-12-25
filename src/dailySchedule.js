@@ -446,7 +446,7 @@ export class DailyScheduleController {
       // Force Complete (EDIT mode only, same as the queue reorder control above) - the same manual
       // override the PD Plan Modal's own Status dropdown uses (setManualOpStatus), regardless of the
       // job's current status, mirroring Mobile Terminal's Active Queue button.
-      const completeBtnHtml = !reorderable ? '' : `<button type="button" class="dsc-quick-complete" data-job="${job.id}" title="Force Complete" style="position: absolute; top: 8px; right: 10px; border: none; border-radius: 5px; padding: 3px 10px; font-size: 10px; font-weight: 700; cursor: pointer; background: #d97706; color: #fff;">⚠️ Force</button>`;
+      const completeBtnHtml = !reorderable ? '' : `<button type="button" class="dsc-quick-complete" data-job="${job.id}" title="Force Complete" style="border: none; border-radius: 5px; padding: 3px 10px; white-space: nowrap; font-size: 10px; font-weight: 700; cursor: pointer; background: #d97706; color: #fff;">⚠️ Force</button>`;
 
       const queuePos = queue.indexOf(job);
       const queueHtml = !reorderable || queuePos < 0 ? '' : `<span class="dsc-queue" title="ลากการ์ด หรือเลือกเลข เพื่อย้ายลำดับการผลิต" style="display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 10.5px; color: var(--text-secondary);">☰ คิว
@@ -484,7 +484,6 @@ export class DailyScheduleController {
         <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-left: 4px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
             <span style="font-size: 13px; color: var(--text-primary);"><strong style="color: var(--accent-teal);">${this.state.isFastTrackPd(job.woId) ? '<span title="Fast Track">⚡</span> ' : ''}PD ID: ${job.woId}</strong> &nbsp;·&nbsp; ชื่องาน: <strong>${job.partName}</strong> &nbsp;·&nbsp; รหัสแบบ: <strong style="color: var(--accent-cyan); font-family: monospace;">${job.dwgNo || 'N/A'}</strong>${revHtml} &nbsp;·&nbsp; จำนวนผลิต: <strong>${job.qty}</strong> pcs</span>
-            <span style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;"><span class="priority-badge ${job.priority ? job.priority.toLowerCase() : 'normal'}" style="font-size: 9px; padding: 2px 6px; border-radius: 4px; font-weight: 700; flex-shrink: 0;">${job.priority || 'Normal'}</span></span>
           </div>
           <div style="font-size: 11.5px; color: var(--text-secondary); display: flex; gap: 20px; flex-wrap: wrap;">
             <span>Customer: <strong style="color: var(--text-primary);">${job.customer || 'N/A'}</strong></span>
@@ -502,8 +501,12 @@ export class DailyScheduleController {
             ${opChainHtml}
           </div>`}
         </div>
+        <!-- Priority, with Force Complete centred under it (bottom padding keeps clear of the status chip) -->
+        <div style="flex: 0 0 70px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 10px; padding: 4px 0 18px;">
+          <span class="priority-badge ${job.priority ? job.priority.toLowerCase() : 'normal'}" style="font-size: 9px; padding: 2px 6px; border-radius: 4px; font-weight: 700; flex-shrink: 0;">${job.priority || 'Normal'}</span>
+          ${completeBtnHtml}
+        </div>
         ${statusChip}
-        ${completeBtnHtml}
       `;
 
       if (reorderable) {
